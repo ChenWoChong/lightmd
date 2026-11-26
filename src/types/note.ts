@@ -1,16 +1,75 @@
-export interface FileNode {
-  name: string
-  path: string
-  isDir: boolean
-  children?: FileNode[] | null
-}
+export type KeepColorId =
+  | 'default'
+  | 'coral'
+  | 'peach'
+  | 'sand'
+  | 'mint'
+  | 'sage'
+  | 'fog'
+  | 'storm'
+  | 'dusk'
+  | 'blossom'
+  | 'clay'
+  | 'chalk'
 
-export interface NoteDocument {
-  name: string
+export interface KeepNote {
+  id: string
   path: string
+  fileName: string
+  title: string
   content: string
-  modifiedAt: number
+  color: KeepColorId | string
+  pinned: boolean
+  archived: boolean
+  trashed: boolean
+  isChecklist: boolean
+  labels: string[]
+  reminder: string | null
+  images: string[]
+  createdAt: number
+  updatedAt: number
 }
 
-export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error'
+export interface KeepWorkspace {
+  vaultPath: string
+  labels: string[]
+  notes: KeepNote[]
+}
+
+export interface SaveNotePayload {
+  id?: string
+  path?: string
+  title: string
+  content: string
+  color: string
+  pinned: boolean
+  archived: boolean
+  trashed: boolean
+  isChecklist: boolean
+  labels: string[]
+  reminder: string | null
+  images: string[]
+  createdAt?: number
+}
+
+export type KeepRoute =
+  | { kind: 'home' }
+  | { kind: 'reminders' }
+  | { kind: 'archive' }
+  | { kind: 'trash' }
+  | { kind: 'label'; label: string }
+
+export type ViewMode = 'grid' | 'list'
 export type ThemeMode = 'light' | 'dark'
+
+export interface ChecklistItem {
+  id: string
+  text: string
+  checked: boolean
+}
+
+export interface KeepToast {
+  id: number
+  message: string
+  undo?: () => void
+}

@@ -2,8 +2,8 @@ mod commands;
 mod models;
 
 use commands::vault::{
-    create_note, delete_note, get_default_vault, read_note, read_vault_tree, rename_note,
-    write_note,
+    delete_keep_note_forever, delete_label, empty_trash, get_default_vault, load_keep_workspace,
+    rename_label, save_keep_note, save_labels, save_note_image,
 };
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -12,12 +12,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_default_vault,
-            read_vault_tree,
-            read_note,
-            write_note,
-            create_note,
-            rename_note,
-            delete_note,
+            load_keep_workspace,
+            save_keep_note,
+            delete_keep_note_forever,
+            empty_trash,
+            save_labels,
+            rename_label,
+            delete_label,
+            save_note_image,
         ])
         .run(tauri::generate_context!())
         .expect("error while running lightmd");
