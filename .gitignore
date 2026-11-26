@@ -10,8 +10,11 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
-release
 *.local
+
+# Tauri / Rust
+src-tauri/target
+src-tauri/gen/schemas
 
 # Editor directories and files
 .vscode/*

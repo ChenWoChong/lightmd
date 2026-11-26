@@ -1,101 +1,78 @@
 # lightmd
 
-一个本地运行的 Markdown 实时渲染编辑器，同时提供 Electron 桌面应用。
+基于 **Tauri v2 + Rust + Milkdown** 的 macOS 本地优先（Local-first）Markdown 笔记软件极简原型框架。
 
-## 功能
+## 架构概览
 
-- 分栏、纯编辑、纯预览三种视图，分隔条可拖动
-- 编辑器和预览滚动同步，可单独关闭
-- GFM 表格、任务列表、删除线、脚注、自动链接
-- Shiki 代码高亮，带语言标签、复制、自动换行
-- KaTeX 行内公式和块级公式
-- Pele 渲染 Mermaid 图表，支持查看源码
-- GitHub 风格提示块：`[!NOTE]`、`[!TIP]`、`[!WARNING]` 等
-- 打开/保存本地 `.md` 文件，自动保存草稿到 `localStorage`
-- 桌面版可打开文件和文件夹，并通过左侧文件树切换文档
-- 支持 `lightmd README.md`、`lightmd .` 命令行打开
-- 浅色/深色主题，跟随系统并记住选择
-- T3 Code 风格的文件标签栏、路径栏和无边框内容区
-- 行数、词数统计，支持打印
+| 层级 | 技术选型 | 职责 |
+| --- | --- | --- |
+| 桌面容器 | Tauri v2 (`titleBarStyle: Overlay`) | macOS 原生窗口、红绿灯标题栏融合、轻量打包 |
+| 本地核心 | Rust (`src-tauri/src/`) | 笔记库目录扫描、`.md` 文件读写 / 新建 / 重命名 / 删除、默认笔记库初始化 |
+| 编辑器 | Milkdown Crepe (`@milkdown/crepe`) | 所见即所得 Markdown 编辑、`/` 斜杠命令、浮动格式栏、GFM 语法 |
+| 前端壳层 | React 19 + TypeScript + Vite | 笔记库侧边栏、实时筛选、自动保存、浅色 / 深色主题 |
 
-## 技术栈
+## 目录结构
 
-| 层 | 实现 |
-| --- | --- |
-| 编辑器 | CodeMirror 6 |
-| Markdown | react-markdown + unified / remark / rehype |
-| 语法扩展 | remark-gfm、remark-breaks、remark-math |
-| 安全过滤 | rehype-raw + rehype-sanitize |
-| 代码高亮 | Shiki |
-| 公式 | KaTeX |
-| 图表 | Pele（兼容 Mermaid 语法） |
+```text
+.
+├── src/                        # React + Milkdown 前端
+│   ├── components/
+│   │   ├── FileTree.tsx        # 递归目录树
+│   │   ├── MilkdownEditor.tsx  # Milkdown Crepe 编辑器封装
+│   │   ├── Sidebar.tsx         # 笔记库切换、搜索筛选与新建
+│   │   └── Titlebar.tsx        # macOS 融合标题栏、双击重命名与保存状态
+│   ├── hooks/
+│   │   └── useVault.ts         # 笔记库状态与防抖自动保存
+│   ├── lib/
+│   │   └── tauri.ts            # 类型化 Tauri IPC 桥接（含浏览器预览降级）
+│   ├── styles/app.css          # macOS 风格样式与 Milkdown 主题变量
+│   └── types/note.ts           # 前后端共享数据类型
+└── src-tauri/                  # Tauri v2 + Rust 后端
+    ├── capabilities/default.json
+    ├── icons/
+    ├── src/
+    │   ├── commands/vault.rs   # 本地笔记库 Rust Commands
+    │   ├── models.rs           # FileNode / NoteDocument 模型
+    │   ├── lib.rs              # Tauri Builder 与命令注册
+    │   └── main.rs
+    ├── Cargo.toml
+    └── tauri.conf.json
+```
 
-## 运行
+## 快速开始
 
-网页开发模式：
+### 环境要求
+
+- macOS 12+
+- Node.js 20+
+- Rust (`rustc` / `cargo`) 与 Xcode Command Line Tools
+
+### 开发运行
 
 ```bash
 npm install
+
+# 启动 Tauri v2 macOS 桌面开发模式
+npm run tauri:dev
+```
+
+也可以单独启动前端在浏览器中预览 UI（自动降级为内存示例笔记）：
+
+```bash
 npm run dev
 ```
 
-Electron 开发模式：
+### 构建 macOS 应用
 
 ```bash
-npm run app:dev
+npm run tauri:build
 ```
 
-直接运行生产构建：
-
-```bash
-npm run app:start
-```
-
-生产构建：
-
-```bash
-npm run build
-npm run preview
-```
-
-打包 macOS 应用：
-
-```bash
-npm run app:build
-```
-
-构建完成后，你可以直接把 `release/mac/lightmd.app` 拖进“应用程序”文件夹。
-
-生成安装包：
-
-```bash
-npm run app:dist
-```
-
-产物位于 `release/`。
-
-## 桌面版
-
-- 应用菜单可打开文件、文件夹和保存文件
-- 支持双击 `.md` 文件用 lightmd 打开
-- 应用菜单 `lightmd → 安装 lightmd 命令…` 会安装终端命令到 `/usr/local/bin/lightmd`
-- 安装命令后，app 不需要保持打开，`lightmd` 会自动拉起应用并打开目标路径
-- 命令行用法：
-
-```bash
-lightmd README.md
-lightmd ./notes
-lightmd .
-```
+产物位于 `src-tauri/target/release/bundle/`（`.app` / `.dmg`）。
 
 ## 快捷键
 
-- `⌘ S` / `Ctrl S`：保存
-- `⌘ O` / `Ctrl O`：打开文件
-- `⌘ ⇧ O`：打开文件夹
-
-## 文件保存说明
-
-Chrome / Edge 等支持 File System Access API 的浏览器会直接弹出系统文件选择器，保存后再次保存会写回同一个文件。
-
-Safari、Firefox 等不支持的浏览器会退化为上传打开、下载保存，草稿仍会自动保存在浏览器本地。
+- `⌘ S`：立即保存当前笔记（编辑后也会自动保存）
+- `⌘ N`：在当前笔记库新建笔记
+- `⌘ \`：展开 / 收起左侧边栏
+- 双击顶部标题：重命名当前笔记

@@ -1,141 +1,111 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { ChevronRight, FileText, Folder, FolderOpen, LoaderCircle } from 'lucide-react'
-import type { WorkspaceEntry } from '../types'
+import { ChevronDown, ChevronRight, FileText, Folder, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import type { FileNode } from '../types/note'
 
 interface FileTreeProps {
-  entries: WorkspaceEntry[]
+  nodes: FileNode[]
   activePath: string | null
-  refreshToken: number
-  loadDirectory: (target: string) => Promise<WorkspaceEntry[]>
-  onOpenFile: (target: string) => void
+  depth?: number
+  onSelect: (path: string) => void
+  onDelete: (path: string) => void
 }
 
-interface FileTreeNodeProps extends Omit<FileTreeProps, 'entries'> {
-  entry: WorkspaceEntry
-  depth: number
+function stripExt(name: string) {
+  return name.replace(/\.(md|markdown|mdown|mkd|mdx)$/i, '')
 }
 
 export function FileTree({
-  entries,
+  nodes,
   activePath,
-  refreshToken,
-  loadDirectory,
-  onOpenFile,
+  depth = 0,
+  onSelect,
+  onDelete,
 }: FileTreeProps) {
   return (
-    <ul className="file-tree" role="tree">
-      {entries.map((entry) => (
-        <FileTreeNode
-          key={`${refreshToken}:${entry.path}`}
-          entry={entry}
-          depth={0}
+    <ul className="tree-list" role={depth === 0 ? 'tree' : 'group'}>
+      {nodes.map((node) => (
+        <TreeRow
+          key={node.path}
+          node={node}
           activePath={activePath}
-          refreshToken={refreshToken}
-          loadDirectory={loadDirectory}
-          onOpenFile={onOpenFile}
+          depth={depth}
+          onSelect={onSelect}
+          onDelete={onDelete}
         />
       ))}
     </ul>
   )
 }
 
-function FileTreeNode({
-  entry,
-  depth,
-  activePath,
-  refreshToken,
-  loadDirectory,
-  onOpenFile,
-}: FileTreeNodeProps) {
-  const [expanded, setExpanded] = useState(false)
-  const [children, setChildren] = useState<WorkspaceEntry[] | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-  const requestId = useRef(0)
+interface TreeRowProps {
+  node: FileNode
+  activePath: string | null
+  depth: number
+  onSelect: (path: string) => void
+  onDelete: (path: string) => void
+}
 
-  useEffect(() => {
-    return () => {
-      requestId.current += 1
-    }
-  }, [])
+function TreeRow({ node, activePath, depth, onSelect, onDelete }: TreeRowProps) {
+  const [expanded, setExpanded] = useState(true)
+  const isActive = !node.isDir && node.path === activePath
+  const paddingLeft = 10 + depth * 14
 
-  const loadChildren = () => {
-    if (children !== null || loading) return
+  if (node.isDir) {
+    return (
+      <li className="tree-item" role="treeitem" aria-expanded={expanded}>
+        <button
+          type="button"
+          className="tree-row tree-row--dir"
+          style={{ paddingLeft }}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          <span className="tree-chevron">
+            {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </span>
+          <Folder size={14} className="tree-icon" />
+          <span className="tree-label">{node.name}</span>
+        </button>
 
-    const currentRequest = requestId.current + 1
-    requestId.current = currentRequest
-    setLoading(true)
-    setError('')
-    void loadDirectory(entry.path)
-      .then((next) => {
-        if (requestId.current === currentRequest) setChildren(next)
-      })
-      .catch((reason: unknown) => {
-        if (requestId.current !== currentRequest) return
-        setError(reason instanceof Error ? reason.message : '文件夹读取失败')
-      })
-      .finally(() => {
-        if (requestId.current === currentRequest) setLoading(false)
-      })
+        {expanded && node.children?.length ? (
+          <FileTree
+            nodes={node.children}
+            activePath={activePath}
+            depth={depth + 1}
+            onSelect={onSelect}
+            onDelete={onDelete}
+          />
+        ) : null}
+      </li>
+    )
   }
-
-  const activate = () => {
-    if (entry.kind === 'directory') {
-      const nextExpanded = !expanded
-      setExpanded(nextExpanded)
-      if (nextExpanded) loadChildren()
-      return
-    }
-    onOpenFile(entry.path)
-  }
-
-  const isActive = entry.path === activePath
-  const style = { paddingInlineStart: `${5 + depth * 13}px` } as CSSProperties
 
   return (
-    <li className="file-tree__item" role="treeitem" aria-expanded={entry.kind === 'directory' ? expanded : undefined}>
-      <button
-        type="button"
-        className="file-tree__row"
-        data-kind={entry.kind}
-        data-active={isActive}
-        style={style}
-        onClick={activate}
-        title={entry.path}
-      >
-        {entry.kind === 'directory' ? (
-          <ChevronRight className="file-tree__chevron" data-expanded={expanded} aria-hidden="true" />
-        ) : (
-          <span className="file-tree__chevron-spacer" aria-hidden="true" />
-        )}
-        {entry.kind === 'directory' ? (
-          expanded ? (
-            <FolderOpen className="file-tree__icon" aria-hidden="true" />
-          ) : (
-            <Folder className="file-tree__icon" aria-hidden="true" />
-          )
-        ) : (
-          <FileText className="file-tree__icon" aria-hidden="true" />
-        )}
-        <span className="file-tree__name">{entry.name}</span>
-        {loading ? <LoaderCircle className="file-tree__loading spin" aria-hidden="true" /> : null}
-      </button>
-      {error ? <p className="file-tree__error">{error}</p> : null}
-      {expanded && children && children.length > 0 ? (
-        <ul className="file-tree file-tree--nested" role="group">
-          {children.map((child) => (
-            <FileTreeNode
-              key={`${refreshToken}:${child.path}`}
-              entry={child}
-              depth={depth + 1}
-              activePath={activePath}
-              refreshToken={refreshToken}
-              loadDirectory={loadDirectory}
-              onOpenFile={onOpenFile}
-            />
-          ))}
-        </ul>
-      ) : null}
+    <li className="tree-item" role="treeitem" aria-selected={isActive}>
+      <div className={`tree-row tree-row--file ${isActive ? 'is-active' : ''}`} style={{ paddingLeft }}>
+        <button
+          type="button"
+          className="tree-file-trigger"
+          onClick={() => onSelect(node.path)}
+          title={node.path}
+        >
+          <FileText size={14} className="tree-icon" />
+          <span className="tree-label">{stripExt(node.name)}</span>
+        </button>
+        <button
+          type="button"
+          className="tree-delete"
+          title="删除笔记"
+          aria-label={`删除 ${node.name}`}
+          onClick={(event) => {
+            event.stopPropagation()
+            if (window.confirm(`确定删除笔记 “${node.name}” 吗？`)) {
+              onDelete(node.path)
+            }
+          }}
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
     </li>
   )
 }
