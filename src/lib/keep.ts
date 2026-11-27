@@ -173,6 +173,7 @@ export function stripMarkdownSyntax(markdown: string): string {
   return markdown
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/^\s*[-*+]\s+\[[ xX]\]\s*/gm, '')
+    .replace(/<\/?u>/gi, '')
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/`{1,3}([^`]+)`{1,3}/g, '$1')

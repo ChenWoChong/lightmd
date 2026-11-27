@@ -26,6 +26,7 @@ export interface KeepNote {
   labels: string[]
   reminder: string | null
   images: string[]
+  order?: number | null
   createdAt: number
   updatedAt: number
 }
@@ -49,6 +50,7 @@ export interface SaveNotePayload {
   labels: string[]
   reminder: string | null
   images: string[]
+  order?: number | null
   createdAt?: number
 }
 

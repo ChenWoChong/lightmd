@@ -16,6 +16,7 @@ pub struct KeepNote {
     pub labels: Vec<String>,
     pub reminder: Option<String>,
     pub images: Vec<String>,
+    pub order: Option<i64>,
     pub created_at: u64,
     pub updated_at: u64,
 }
@@ -43,5 +44,6 @@ pub struct SaveNotePayload {
     pub labels: Vec<String>,
     pub reminder: Option<String>,
     pub images: Vec<String>,
+    pub order: Option<i64>,
     pub created_at: Option<u64>,
 }

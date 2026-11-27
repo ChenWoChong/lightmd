@@ -187,6 +187,7 @@ export async function saveKeepNote(vaultPath: string, payload: SaveNotePayload):
       labels: payload.labels,
       reminder: payload.reminder,
       images: payload.images,
+      order: payload.order ?? null,
       createdAt: payload.createdAt ?? now,
       updatedAt: now,
     }

@@ -13,13 +13,22 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ChangeEvent } from 'react'
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import {
   checklistToMarkdown,
   getNoteSurface,
   markdownToChecklist,
   resolveImageSrc,
 } from '../lib/keep'
+import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
 import type { KeepRoute, SaveNotePayload, ThemeMode } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { KeepFormatBar } from './KeepFormatBar'
@@ -33,6 +42,8 @@ import {
 
 export interface KeepComposerHandle {
   openNote: () => void
+  openChecklist: () => void
+  isExpanded: () => boolean
 }
 
 interface KeepComposerProps {
@@ -101,6 +112,12 @@ export const KeepComposer = forwardRef<KeepComposerHandle, KeepComposerProps>(
       openNote() {
         openComposer()
       },
+      openChecklist() {
+        openComposer({ checklist: true })
+      },
+      isExpanded() {
+        return expanded
+      },
     }))
 
     const commitAndClose = async (forceArchived = false) => {
@@ -156,6 +173,45 @@ export const KeepComposer = forwardRef<KeepComposerHandle, KeepComposerProps>(
       }
     }, [expanded, openPopover])
 
+    const toggleChecklistMode = () => {
+      setContent((curr) =>
+        isChecklist ? checklistToMarkdown(curr) : markdownToChecklist(curr),
+      )
+      setIsChecklist((prev) => !prev)
+      setEditorInstanceKey((k) => k + 1)
+      setOpenPopover(null)
+    }
+
+    const handleExpandedKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
+        event.preventDefault()
+        event.stopPropagation()
+        void commitAndClose(false)
+        return
+      }
+
+      if (
+        hasPrimaryModifier(event.nativeEvent) &&
+        event.shiftKey &&
+        !event.altKey &&
+        (event.code === 'Digit8' || event.code === 'Digit9')
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+        toggleChecklistMode()
+        return
+      }
+
+      if (
+        (event.altKey && event.code === 'F10') ||
+        (hasPrimaryModifier(event.nativeEvent) && event.altKey && event.code === 'KeyT')
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+        focusToolbarFirstButton(containerRef.current)
+      }
+    }
+
     const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0]
       event.target.value = ''
@@ -196,7 +252,7 @@ export const KeepComposer = forwardRef<KeepComposerHandle, KeepComposerProps>(
               <button
                 type="button"
                 className="keep-icon-btn keep-icon-btn--lg"
-                title="新建清单"
+                title="新建清单 (L)"
                 onClick={() => openComposer({ checklist: true })}
               >
                 <CheckSquare size={19} />
@@ -223,6 +279,7 @@ export const KeepComposer = forwardRef<KeepComposerHandle, KeepComposerProps>(
           <div
             className="keep-composer-expanded"
             style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
+            onKeyDownCapture={handleExpandedKeyDownCapture}
           >
             {images.length > 0 ? (
               <div className="keep-note-images">
@@ -250,7 +307,7 @@ export const KeepComposer = forwardRef<KeepComposerHandle, KeepComposerProps>(
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
+                  if (event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
                     event.preventDefault()
                     editorRef.current?.focus()
                   }
@@ -401,13 +458,7 @@ export const KeepComposer = forwardRef<KeepComposerHandle, KeepComposerProps>(
                       canDuplicate={false}
                       canDelete={false}
                       onOpenLabels={() => setOpenPopover('labels')}
-                      onToggleChecklist={() => {
-                        setContent((curr) =>
-                          isChecklist ? checklistToMarkdown(curr) : markdownToChecklist(curr),
-                        )
-                        setIsChecklist((prev) => !prev)
-                        setOpenPopover(null)
-                      }}
+                      onToggleChecklist={toggleChecklistMode}
                     />
                   ) : null}
                   {openPopover === 'labels' ? (
@@ -454,6 +505,7 @@ export const KeepComposer = forwardRef<KeepComposerHandle, KeepComposerProps>(
                 type="button"
                 className="keep-close-btn"
                 onClick={() => void commitAndClose(false)}
+                title="完成修改 (⌘Enter)"
               >
                 关闭
               </button>

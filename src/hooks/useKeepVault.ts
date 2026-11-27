@@ -45,6 +45,9 @@ function loadInitialView(): ViewMode {
 function sortNotes(notes: KeepNote[]): KeepNote[] {
   return [...notes].sort((a, b) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1
+    const ordA = a.order ?? -a.updatedAt
+    const ordB = b.order ?? -b.updatedAt
+    if (ordA !== ordB) return ordA - ordB
     return b.updatedAt - a.updatedAt
   })
 }
@@ -221,7 +224,11 @@ export function useKeepVault() {
     async (payload: SaveNotePayload): Promise<KeepNote | null> => {
       if (!vaultPath) return null
       try {
-        const saved = await saveKeepNote(vaultPath, payload)
+        const normalizedPayload: SaveNotePayload = {
+          ...payload,
+          order: payload.order !== undefined ? payload.order : payload.path ? undefined : -Date.now(),
+        }
+        const saved = await saveKeepNote(vaultPath, normalizedPayload)
         setNotes((prev) => {
           const exists = prev.some((n) => n.path === saved.path || n.id === saved.id)
           const next = exists
@@ -267,10 +274,36 @@ export function useKeepVault() {
         labels: patch.labels ?? note.labels,
         reminder: patch.reminder !== undefined ? patch.reminder : note.reminder,
         images: patch.images ?? note.images,
+        order: patch.order !== undefined ? patch.order : note.order ?? null,
         createdAt: note.createdAt,
       })
     },
     [upsertNote],
+  )
+
+  const moveNoteOrder = useCallback(
+    async (noteId: string, direction: -1 | 1, sectionNotes: KeepNote[]) => {
+      const idx = sectionNotes.findIndex((n) => n.id === noteId)
+      const targetIdx = idx + direction
+      if (idx === -1 || targetIdx < 0 || targetIdx >= sectionNotes.length) return
+
+      const reordered = [...sectionNotes]
+      const [moved] = reordered.splice(idx, 1)
+      reordered.splice(targetIdx, 0, moved)
+
+      const updates: Array<{ note: KeepNote; nextOrder: number }> = []
+      reordered.forEach((item, pos) => {
+        const nextOrder = (pos + 1) * 100
+        if (item.order !== nextOrder) {
+          updates.push({ note: item, nextOrder })
+        }
+      })
+
+      await Promise.all(
+        updates.map(({ note, nextOrder }) => patchNote(note, { order: nextOrder })),
+      )
+    },
+    [patchNote],
   )
 
   const toggleArchive = useCallback(
@@ -543,6 +576,7 @@ export function useKeepVault() {
     openVault,
     upsertNote,
     patchNote,
+    moveNoteOrder,
     toggleArchive,
     moveToTrash,
     restoreFromTrash,

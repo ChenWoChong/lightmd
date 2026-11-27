@@ -7,8 +7,10 @@ import {
   List,
   ListOrdered,
   Quote,
+  RemoveFormatting,
   Strikethrough,
   Type,
+  Underline,
 } from 'lucide-react'
 import type { KeepFormatAction } from './KeepMilkdown'
 
@@ -17,16 +19,18 @@ interface KeepFormatBarProps {
 }
 
 const FORMAT_BUTTONS: { action: KeepFormatAction; title: string; icon: typeof Bold }[] = [
-  { action: 'h1', title: '一级标题', icon: Heading1 },
-  { action: 'h2', title: '二级标题', icon: Heading2 },
-  { action: 'paragraph', title: '正文', icon: Type },
-  { action: 'bold', title: '粗体', icon: Bold },
-  { action: 'italic', title: '斜体', icon: Italic },
+  { action: 'h1', title: '1 级标题 (⌘⌥1)', icon: Heading1 },
+  { action: 'h2', title: '2 级标题 (⌘⌥2)', icon: Heading2 },
+  { action: 'paragraph', title: '普通文本 (⌘⌥0)', icon: Type },
+  { action: 'bold', title: '粗体 (⌘B)', icon: Bold },
+  { action: 'italic', title: '斜体 (⌘I)', icon: Italic },
+  { action: 'underline', title: '下划线 (⌘U)', icon: Underline },
   { action: 'strike', title: '删除线', icon: Strikethrough },
   { action: 'code', title: '行内代码', icon: Code },
   { action: 'bullet', title: '无序列表', icon: List },
   { action: 'ordered', title: '有序列表', icon: ListOrdered },
   { action: 'quote', title: '引用', icon: Quote },
+  { action: 'clearFormat', title: '清除格式 (⌘\\)', icon: RemoveFormatting },
 ]
 
 export function KeepFormatBar({ onAction }: KeepFormatBarProps) {

@@ -14,7 +14,13 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import {
   checklistToMarkdown,
   formatEditedTime,
@@ -22,6 +28,7 @@ import {
   markdownToChecklist,
   resolveImageSrc,
 } from '../lib/keep'
+import { focusToolbarFirstButton, hasPrimaryModifier } from '../lib/shortcuts'
 import type { KeepNote, SaveNotePayload, ThemeMode } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
 import { KeepFormatBar } from './KeepFormatBar'
@@ -70,6 +77,7 @@ export function KeepNoteModal({
   const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
 
+  const modalRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<KeepEditorHandle>(null)
   const latestNoteRef = useRef(note)
@@ -143,6 +151,53 @@ export function KeepNoteModal({
     }
   }, [popover])
 
+  const toggleChecklistMode = () => {
+    if (note.trashed) return
+    const nextContent = note.isChecklist
+      ? checklistToMarkdown(content)
+      : markdownToChecklist(content)
+    setContent(nextContent)
+    setEditorResetKey((k) => k + 1)
+    void onPatch(note, {
+      title,
+      isChecklist: !note.isChecklist,
+      content: nextContent,
+    })
+    setPopover(null)
+  }
+
+  const handleModalKeyDownCapture = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (hasPrimaryModifier(event.nativeEvent) && !event.altKey && !event.shiftKey && event.key === 'Enter') {
+      event.preventDefault()
+      event.stopPropagation()
+      void handleClose()
+      return
+    }
+
+    if (
+      !note.trashed &&
+      hasPrimaryModifier(event.nativeEvent) &&
+      event.shiftKey &&
+      !event.altKey &&
+      (event.code === 'Digit8' || event.code === 'Digit9')
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      toggleChecklistMode()
+      return
+    }
+
+    if (
+      !note.trashed &&
+      ((event.altKey && event.code === 'F10') ||
+        (hasPrimaryModifier(event.nativeEvent) && event.altKey && event.code === 'KeyT'))
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      focusToolbarFirstButton(modalRef.current)
+    }
+  }
+
   const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -162,12 +217,14 @@ export function KeepNoteModal({
       role="presentation"
     >
       <div
+        ref={modalRef}
         className="keep-modal"
         style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
         onClick={(event) => {
           event.stopPropagation()
           if (popover) setPopover(null)
         }}
+        onKeyDownCapture={handleModalKeyDownCapture}
         role="dialog"
         aria-modal="true"
         aria-label={title || '编辑记事'}
@@ -427,19 +484,7 @@ export function KeepNoteModal({
                       onCopyText(note)
                       setPopover(null)
                     }}
-                    onToggleChecklist={() => {
-                      const nextContent = note.isChecklist
-                        ? checklistToMarkdown(content)
-                        : markdownToChecklist(content)
-                      setContent(nextContent)
-                      setEditorResetKey((k) => k + 1)
-                      void onPatch(note, {
-                        title,
-                        isChecklist: !note.isChecklist,
-                        content: nextContent,
-                      })
-                      setPopover(null)
-                    }}
+                    onToggleChecklist={toggleChecklistMode}
                   />
                 ) : null}
                 {popover === 'labels' ? (
@@ -486,7 +531,12 @@ export function KeepNoteModal({
             </div>
           )}
 
-          <button type="button" className="keep-close-btn" onClick={() => void handleClose()}>
+          <button
+            type="button"
+            className="keep-close-btn"
+            onClick={() => void handleClose()}
+            title="完成修改 (⌘Enter)"
+          >
             关闭
           </button>
         </div>

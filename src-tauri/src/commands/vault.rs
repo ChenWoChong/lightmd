@@ -236,6 +236,10 @@ pub fn serialize_note_markdown(note: &KeepNote) -> String {
         out.push_str(&format!("images: [{}]\n", images_serialized.join(", ")));
     }
 
+    if let Some(order) = note.order {
+        out.push_str(&format!("order: {order}\n"));
+    }
+
     out.push_str(&format!("createdAt: {}\n", note.created_at));
     out.push_str(&format!("updatedAt: {}\n", note.updated_at));
     out.push_str("---\n");
@@ -275,6 +279,7 @@ pub fn parse_note_markdown(path: &Path, raw: &str) -> KeepNote {
         labels: Vec::new(),
         reminder: None,
         images: Vec::new(),
+        order: None,
         created_at: fallback_time,
         updated_at: fallback_time,
     };
@@ -336,6 +341,11 @@ fn parse_frontmatter_lines(frontmatter: &str, note: &mut KeepNote) {
                 note.reminder = if r.is_empty() { None } else { Some(r) };
             }
             "images" => note.images = parse_inline_list(val),
+            "order" => {
+                if let Ok(ord) = val.parse::<i64>() {
+                    note.order = Some(ord);
+                }
+            }
             "createdAt" | "created_at" => {
                 if let Ok(ts) = val.parse::<u64>() {
                     note.created_at = ts;
@@ -425,6 +435,7 @@ fn ensure_seed_vault(vault_dir: &Path) -> Result<(), String> {
             labels: seed.labels.iter().map(|s| s.to_string()).collect(),
             reminder: None,
             images: Vec::new(),
+            order: Some((idx as i64) * 100),
             created_at: ts,
             updated_at: ts,
         };
@@ -478,7 +489,11 @@ fn load_all_notes(vault_dir: &Path) -> Vec<KeepNote> {
     notes.sort_by(|a, b| match (a.pinned, b.pinned) {
         (true, false) => Ordering::Less,
         (false, true) => Ordering::Greater,
-        _ => b.updated_at.cmp(&a.updated_at),
+        _ => {
+            let ord_a = a.order.unwrap_or(-(a.updated_at as i64));
+            let ord_b = b.order.unwrap_or(-(b.updated_at as i64));
+            ord_a.cmp(&ord_b).then_with(|| b.updated_at.cmp(&a.updated_at))
+        }
     });
 
     notes
@@ -590,6 +605,7 @@ pub fn save_keep_note(vault_path: String, payload: SaveNotePayload) -> Result<Ke
         labels: payload.labels,
         reminder: payload.reminder,
         images: payload.images,
+        order: payload.order,
         created_at: payload.created_at.unwrap_or(now),
         updated_at: now,
     };
@@ -768,6 +784,7 @@ mod tests {
             labels: vec!["ARTS".to_string(), "NOTES".to_string()],
             reminder: Some("2026-11-27 09:00".to_string()),
             images: vec![],
+            order: Some(42),
             created_at: 1000,
             updated_at: 2000,
         };
@@ -782,6 +799,7 @@ mod tests {
         assert!(parsed.is_checklist);
         assert_eq!(parsed.labels, vec!["ARTS", "NOTES"]);
         assert_eq!(parsed.reminder.as_deref(), Some("2026-11-27 09:00"));
+        assert_eq!(parsed.order, Some(42));
         assert_eq!(parsed.content, "- [ ] First item\n- [x] Done item");
     }
 

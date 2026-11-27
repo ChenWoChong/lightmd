@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { parseChecklist, serializeChecklist } from '../lib/keep'
+import { hasPrimaryModifier } from '../lib/shortcuts'
 import type { ChecklistItem } from '../types/note'
 
 interface ChecklistEditorProps {
@@ -30,6 +31,7 @@ export function ChecklistEditor({
 
   const pendingFocusIdxRef = useRef<number | null>(null)
   const rowInputRefs = useRef<(HTMLInputElement | null)[]>([])
+  const checkedInputRefs = useRef<(HTMLInputElement | null)[]>([])
   const newInputRef = useRef<HTMLInputElement>(null)
 
   const items = useMemo(() => parseChecklist(value), [value])
@@ -58,7 +60,7 @@ export function ChecklistEditor({
       const len = target.value.length
       target.setSelectionRange(len, len)
     }
-  }, [items.length])
+  }, [items])
 
   const commitItems = (next: ChecklistItem[]) => {
     onChange(serializeChecklist(next))
@@ -81,13 +83,53 @@ export function ChecklistEditor({
     commitItems(items.filter((_, idx) => idx !== targetIdx))
   }
 
+  const moveUncheckedItem = (uncheckedPos: number, direction: -1 | 1) => {
+    const targetUncheckedPos = uncheckedPos + direction
+    if (targetUncheckedPos < 0 || targetUncheckedPos >= uncheckedItems.length) return
+    const fromGlobal = uncheckedItems[uncheckedPos].idx
+    const toGlobal = uncheckedItems[targetUncheckedPos].idx
+
+    const next = [...items]
+    const [moved] = next.splice(fromGlobal, 1)
+    next.splice(toGlobal, 0, moved)
+    pendingFocusIdxRef.current = targetUncheckedPos
+    commitItems(next)
+  }
+
+  const focusChecklistAtOffset = (currentPos: number, delta: -1 | 1) => {
+    const allTargets: Array<HTMLInputElement | null> = [
+      ...uncheckedItems.map((_, i) => rowInputRefs.current[i] ?? null),
+      newInputRef.current,
+      ...(completedOpen ? checkedItems.map((_, i) => checkedInputRefs.current[i] ?? null) : []),
+    ].filter(Boolean)
+    if (allTargets.length === 0) return
+    const nextIdx = (currentPos + delta + allTargets.length) % allTargets.length
+    allTargets[nextIdx]?.focus()
+  }
+
   const handleRowKeyDown = (
     event: KeyboardEvent<HTMLInputElement>,
     itemIdx: number,
     uncheckedPos: number,
   ) => {
     if (readOnly) return
-    if (event.key === 'Enter') {
+
+    if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
+      const code = event.code
+      if (code === 'KeyO' || code === 'KeyP') {
+        event.preventDefault()
+        event.stopPropagation()
+        const delta: -1 | 1 = code === 'KeyO' ? 1 : -1
+        if (event.shiftKey) {
+          moveUncheckedItem(uncheckedPos, delta)
+        } else {
+          focusChecklistAtOffset(uncheckedPos, delta)
+        }
+        return
+      }
+    }
+
+    if (event.key === 'Enter' && !hasPrimaryModifier(event.nativeEvent)) {
       event.preventDefault()
       const next = [...items]
       next.splice(itemIdx + 1, 0, {
@@ -119,7 +161,6 @@ export function ChecklistEditor({
       setNewDraft('')
       return
     }
-    // Instant promotion just like real Google Keep: typing promotes "+ 清单项" into a live item!
     const next = [
       ...items,
       { id: `item-${Date.now()}`, text: val, checked: false },
@@ -231,6 +272,14 @@ export function ChecklistEditor({
             onChange={(event) => handleNewInputChange(event.target.value)}
             onPaste={(event) => handlePasteLines(event)}
             onKeyDown={(event) => {
+              if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
+                if (event.code === 'KeyO' || event.code === 'KeyP') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  focusChecklistAtOffset(uncheckedItems.length, event.code === 'KeyO' ? 1 : -1)
+                  return
+                }
+              }
               if (event.key === 'ArrowUp' && uncheckedItems.length > 0) {
                 event.preventDefault()
                 rowInputRefs.current[uncheckedItems.length - 1]?.focus()
@@ -252,7 +301,7 @@ export function ChecklistEditor({
           </button>
 
           {completedOpen
-            ? checkedItems.map(({ item, idx }) => (
+            ? checkedItems.map(({ item, idx }, checkedPos) => (
                 <div key={`${item.id}-${idx}`} className="keep-checklist-row is-checked">
                   <input
                     type="checkbox"
@@ -262,11 +311,26 @@ export function ChecklistEditor({
                     onChange={() => updateItem(idx, { checked: false })}
                   />
                   <input
+                    ref={(el) => {
+                      checkedInputRefs.current[checkedPos] = el
+                    }}
                     type="text"
                     className="keep-checklist-input"
                     value={item.text}
                     readOnly={readOnly}
                     onChange={(event) => updateItem(idx, { text: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (hasPrimaryModifier(event.nativeEvent) && !event.altKey) {
+                        if (event.code === 'KeyO' || event.code === 'KeyP') {
+                          event.preventDefault()
+                          event.stopPropagation()
+                          focusChecklistAtOffset(
+                            uncheckedItems.length + 1 + checkedPos,
+                            event.code === 'KeyO' ? 1 : -1,
+                          )
+                        }
+                      }
+                    }}
                   />
                   {!readOnly ? (
                     <button

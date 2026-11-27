@@ -175,6 +175,7 @@ export function KeepCard({
   return (
     <article
       ref={cardRef}
+      data-note-id={note.id}
       className={`keep-card ${selected ? 'is-selected' : ''} ${focused ? 'is-keyboard-focused' : ''} ${popover ? 'has-popover' : ''}`}
       style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
       onClick={() => onOpen(note.id)}

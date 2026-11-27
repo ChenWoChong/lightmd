@@ -10,6 +10,7 @@ import { KeepSidebar } from './components/KeepSidebar'
 import { SearchExploreView } from './components/SearchExploreView'
 import { useKeepVault } from './hooks/useKeepVault'
 import { estimateNoteHeight } from './lib/keep'
+import { hasPrimaryModifier, isEditableTarget } from './lib/shortcuts'
 import type { KeepNote } from './types/note'
 
 function useMasonryColumnCount(
@@ -54,13 +55,6 @@ function distributeMasonryColumns(notes: KeepNote[], columnCount: number): KeepN
   }
 
   return cols
-}
-
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  return target.isContentEditable || Boolean(target.closest('.ProseMirror'))
 }
 
 export function App() {
@@ -113,6 +107,7 @@ export function App() {
     openVault,
     upsertNote,
     patchNote,
+    moveNoteOrder,
     toggleArchive,
     moveToTrash,
     restoreFromTrash,
@@ -127,109 +122,6 @@ export function App() {
   } = useKeepVault()
 
   const columnCount = useMasonryColumnCount(mainRef, viewMode)
-
-  useEffect(() => {
-    if (route.kind === 'label') {
-      document.title = `${route.label} · Google Keep (Local)`
-    } else {
-      document.title = 'Google Keep (Local)'
-    }
-  }, [route])
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (activeNote || editLabelsOpen || shortcutsOpen || confirmEmptyTrash || pendingDeleteForever) {
-        return
-      }
-      if (isEditableElement(event.target)) return
-
-      const key = event.key
-      if (key === 'c' || key === 'C') {
-        if (route.kind !== 'trash' && route.kind !== 'archive' && route.kind !== 'search') {
-          event.preventDefault()
-          composerRef.current?.openNote()
-        }
-      } else if (key === '/') {
-        event.preventDefault()
-        enterSearchMode()
-        window.requestAnimationFrame(() => {
-          document.getElementById('keep-global-search-input')?.focus()
-        })
-      } else if (key === '?') {
-        event.preventDefault()
-        setShortcutsOpen(true)
-      } else if (key === 'Escape') {
-        if (selectedIds.length > 0) {
-          clearSelection()
-        } else if (route.kind === 'search') {
-          exitSearchMode()
-        } else {
-          setFocusedNoteId(null)
-        }
-      } else if ((key === 'j' || key === 'J' || key === 'k' || key === 'K') && visibleNotes.length > 0) {
-        event.preventDefault()
-        const delta = key === 'j' || key === 'J' ? 1 : -1
-        const currentIdx = focusedNoteId
-          ? visibleNotes.findIndex((n) => n.id === focusedNoteId)
-          : -1
-        const nextIdx =
-          currentIdx === -1
-            ? delta > 0
-              ? 0
-              : visibleNotes.length - 1
-            : (currentIdx + delta + visibleNotes.length) % visibleNotes.length
-        setFocusedNoteId(visibleNotes[nextIdx].id)
-      } else if (key === 'Enter' && focusedNoteId) {
-        event.preventDefault()
-        setActiveNoteId(focusedNoteId)
-      } else if ((key === 'e' || key === 'E') && (selectedIds.length > 0 || focusedNoteId)) {
-        event.preventDefault()
-        if (selectedIds.length > 0) {
-          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
-        } else if (focusedNoteId) {
-          const target = visibleNotes.find((n) => n.id === focusedNoteId)
-          if (target) void toggleArchive(target)
-        }
-      } else if ((key === 'Delete' || key === '#') && (selectedIds.length > 0 || focusedNoteId)) {
-        event.preventDefault()
-        if (selectedIds.length > 0) {
-          void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
-        } else if (focusedNoteId) {
-          const target = visibleNotes.find((n) => n.id === focusedNoteId)
-          if (target) void moveToTrash(target)
-        }
-      }
-    }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [
-    activeNote,
-    bulkUpdate,
-    clearSelection,
-    confirmEmptyTrash,
-    editLabelsOpen,
-    enterSearchMode,
-    exitSearchMode,
-    focusedNoteId,
-    moveToTrash,
-    pendingDeleteForever,
-    route.kind,
-    selectedIds.length,
-    setActiveNoteId,
-    shortcutsOpen,
-    toggleArchive,
-    visibleNotes,
-  ])
-
-  const handleCopyNoteText = (note: KeepNote) => {
-    const text = note.title ? `${note.title}\n\n${note.content}` : note.content
-    void navigator.clipboard
-      ?.writeText(text)
-      .then(() => showToast('已复制记事内容'))
-      .catch(() => showToast('复制失败，请检查剪贴板权限'))
-  }
 
   const pinnedNotes = useMemo(() => {
     if (route.kind === 'trash' || route.kind === 'search') return []
@@ -246,6 +138,242 @@ export function App() {
     () => (route.kind === 'search' ? visibleNotes.filter((n) => n.archived) : []),
     [route.kind, visibleNotes],
   )
+
+  const orderedVisibleNotes = useMemo(
+    () => [...pinnedNotes, ...otherNotes, ...archivedSearchNotes],
+    [archivedSearchNotes, otherNotes, pinnedNotes],
+  )
+
+  useEffect(() => {
+    if (route.kind === 'label') {
+      document.title = `${route.label} · Google Keep (Local)`
+    } else {
+      document.title = 'Google Keep (Local)'
+    }
+  }, [route])
+
+  useEffect(() => {
+    if (!focusedNoteId) return
+    const el = mainRef.current?.querySelector<HTMLElement>(`[data-note-id="${focusedNoteId}"]`)
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [focusedNoteId])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (editLabelsOpen || confirmEmptyTrash || pendingDeleteForever) {
+        return
+      }
+
+      // ⌘ + / works globally to toggle Keyboard Shortcuts help
+      if (
+        hasPrimaryModifier(event) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        (event.code === 'Slash' || event.key === '/')
+      ) {
+        event.preventDefault()
+        setShortcutsOpen((prev) => !prev)
+        return
+      }
+
+      if (shortcutsOpen) return
+      if (activeNote) return
+
+      // ⌘ + g: toggle Grid <-> List view
+      if (hasPrimaryModifier(event) && !event.altKey && !event.shiftKey && event.code === 'KeyG') {
+        event.preventDefault()
+        setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))
+        return
+      }
+
+      // ⌘ + a: select all visible notes when not typing inside an editor/input
+      if (
+        hasPrimaryModifier(event) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.code === 'KeyA' &&
+        !isEditableTarget(event.target)
+      ) {
+        if (orderedVisibleNotes.length > 0) {
+          event.preventDefault()
+          const allIds = orderedVisibleNotes.map((n) => n.id)
+          const missing = allIds.filter((id) => !selectedIds.includes(id))
+          if (missing.length === 0) {
+            clearSelection()
+          } else {
+            missing.forEach((id) => toggleSelectNote(id))
+          }
+        }
+        return
+      }
+
+      if (hasPrimaryModifier(event) || event.altKey) return
+      if (isEditableTarget(event.target)) return
+
+      const code = event.code
+      const key = event.key
+
+      if (key === '?') {
+        event.preventDefault()
+        setShortcutsOpen(true)
+        return
+      }
+
+      if ((code === 'KeyC' || key === 'c' || key === 'C') && !event.shiftKey) {
+        if (route.kind !== 'trash' && route.kind !== 'archive' && route.kind !== 'search') {
+          event.preventDefault()
+          composerRef.current?.openNote()
+        }
+        return
+      }
+
+      if ((code === 'KeyL' || key === 'l' || key === 'L') && !event.shiftKey) {
+        if (route.kind !== 'trash' && route.kind !== 'archive' && route.kind !== 'search') {
+          event.preventDefault()
+          composerRef.current?.openChecklist()
+        }
+        return
+      }
+
+      if (key === '/' && !event.shiftKey) {
+        event.preventDefault()
+        enterSearchMode()
+        window.requestAnimationFrame(() => {
+          document.getElementById('keep-global-search-input')?.focus()
+        })
+        return
+      }
+
+      if (key === 'Escape') {
+        if (selectedIds.length > 0) {
+          clearSelection()
+        } else if (focusedNoteId) {
+          setFocusedNoteId(null)
+        } else if (route.kind === 'search') {
+          exitSearchMode()
+        }
+        return
+      }
+
+      if ((code === 'KeyJ' || code === 'KeyK') && orderedVisibleNotes.length > 0) {
+        event.preventDefault()
+        const delta: -1 | 1 = code === 'KeyJ' ? 1 : -1
+
+        // Shift + j / k: reorder focused note within its section
+        if (event.shiftKey) {
+          if (!focusedNoteId) return
+          const targetSection = pinnedNotes.some((n) => n.id === focusedNoteId)
+            ? pinnedNotes
+            : otherNotes.some((n) => n.id === focusedNoteId)
+              ? otherNotes
+              : archivedSearchNotes
+          void moveNoteOrder(focusedNoteId, delta, targetSection)
+          return
+        }
+
+        // j / k: move focus between note cards
+        const currentIdx = focusedNoteId
+          ? orderedVisibleNotes.findIndex((n) => n.id === focusedNoteId)
+          : -1
+        const nextIdx =
+          currentIdx === -1
+            ? delta > 0
+              ? 0
+              : orderedVisibleNotes.length - 1
+            : (currentIdx + delta + orderedVisibleNotes.length) % orderedVisibleNotes.length
+        setFocusedNoteId(orderedVisibleNotes[nextIdx].id)
+        return
+      }
+
+      if (key === 'Enter' && focusedNoteId) {
+        event.preventDefault()
+        setActiveNoteId(focusedNoteId)
+        return
+      }
+
+      if (code === 'KeyX' && !event.shiftKey && focusedNoteId) {
+        event.preventDefault()
+        toggleSelectNote(focusedNoteId)
+        return
+      }
+
+      if (code === 'KeyF' && !event.shiftKey && (selectedIds.length > 0 || focusedNoteId)) {
+        event.preventDefault()
+        if (selectedIds.length > 0) {
+          const anyUnpinned = orderedVisibleNotes.some(
+            (n) => selectedIds.includes(n.id) && !n.pinned,
+          )
+          void bulkUpdate(
+            () => ({ pinned: anyUnpinned, archived: false }),
+            anyUnpinned ? '已置顶选中记事' : '已取消置顶',
+            true,
+          )
+        } else if (focusedNoteId) {
+          const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
+          if (target && !target.trashed) {
+            void patchNote(target, { pinned: !target.pinned, archived: false })
+          }
+        }
+        return
+      }
+
+      if (code === 'KeyE' && !event.shiftKey && (selectedIds.length > 0 || focusedNoteId)) {
+        event.preventDefault()
+        if (selectedIds.length > 0) {
+          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
+        } else if (focusedNoteId) {
+          const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
+          if (target && !target.trashed) void toggleArchive(target)
+        }
+        return
+      }
+
+      if ((key === 'Delete' || key === 'Backspace' || key === '#') && (selectedIds.length > 0 || focusedNoteId)) {
+        event.preventDefault()
+        if (selectedIds.length > 0) {
+          void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
+        } else if (focusedNoteId) {
+          const target = orderedVisibleNotes.find((n) => n.id === focusedNoteId)
+          if (target && !target.trashed) void moveToTrash(target)
+        }
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    activeNote,
+    archivedSearchNotes,
+    bulkUpdate,
+    clearSelection,
+    confirmEmptyTrash,
+    editLabelsOpen,
+    enterSearchMode,
+    exitSearchMode,
+    focusedNoteId,
+    moveNoteOrder,
+    moveToTrash,
+    orderedVisibleNotes,
+    otherNotes,
+    patchNote,
+    pendingDeleteForever,
+    pinnedNotes,
+    route.kind,
+    selectedIds,
+    setActiveNoteId,
+    setViewMode,
+    shortcutsOpen,
+    toggleArchive,
+    toggleSelectNote,
+  ])
+
+  const handleCopyNoteText = (note: KeepNote) => {
+    const text = note.title ? `${note.title}\n\n${note.content}` : note.content
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => showToast('已复制记事内容'))
+      .catch(() => showToast('复制失败，请检查剪贴板权限'))
+  }
 
   const showSectionHeaders = pinnedNotes.length > 0 && otherNotes.length > 0
 

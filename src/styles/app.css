@@ -1560,32 +1560,66 @@ body,
 
 .keep-shortcuts-modal {
   width: 100%;
-  max-width: 420px;
+  max-width: 548px;
+  max-height: min(603px, calc(100vh - 64px));
   background: var(--keep-surface);
   border-radius: 8px;
   box-shadow: var(--keep-shadow-modal);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
 .keep-shortcuts-header {
-  padding: 18px 20px 10px;
-  font-size: 18px;
-  font-weight: 500;
-}
-
-.keep-shortcuts-list {
-  padding: 4px 20px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.keep-shortcut-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 14px;
+  padding: 16px 16px 12px 24px;
+  font-size: 18px;
+  font-weight: 500;
+  border-bottom: 1px solid var(--keep-divider);
+}
+
+.keep-shortcuts-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 24px 20px;
+}
+
+.keep-shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.keep-shortcut-group-row th {
+  padding: 16px 0 6px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--keep-link);
+}
+
+.keep-shortcut-group-row:first-child th {
+  padding-top: 6px;
+}
+
+.keep-shortcut-item-row td {
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  font-size: 13px;
+}
+
+:root[data-theme='dark'] .keep-shortcut-item-row td {
+  border-bottom-color: rgba(255, 255, 255, 0.06);
+}
+
+.keep-shortcut-desc {
   color: var(--keep-text);
+}
+
+.keep-shortcut-keys {
+  text-align: right;
+  white-space: nowrap;
 }
 
 .keep-shortcut-kbd {
@@ -1595,6 +1629,7 @@ body,
   border-radius: 4px;
   border: 1px solid var(--keep-divider);
   background: var(--keep-hover);
+  color: var(--keep-text);
 }
 
 /* Edit Labels Modal */

@@ -1,4 +1,6 @@
+import { X } from 'lucide-react'
 import { useEffect } from 'react'
+import { KEEP_SHORTCUT_GROUPS } from '../lib/shortcuts'
 
 interface ConfirmDialogProps {
   title: string
@@ -65,21 +67,13 @@ interface ShortcutsModalProps {
   onClose: () => void
 }
 
-const SHORTCUTS = [
-  { keys: 'C', desc: '创建新记事' },
-  { keys: '/', desc: '搜索记事' },
-  { keys: '⌘ K', desc: '聚焦搜索框' },
-  { keys: 'J / K', desc: '在记事卡片间向下/向上选择' },
-  { keys: 'E', desc: '归档已选中的记事' },
-  { keys: 'Delete / #', desc: '将已选中的记事移至回收站' },
-  { keys: 'Esc', desc: '关闭弹窗、收起创建栏或清除选择' },
-  { keys: '?', desc: '打开键盘快捷键帮助' },
-]
-
 export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        onClose()
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -94,21 +88,52 @@ export function ShortcutsModal({ onClose }: ShortcutsModalProps) {
         aria-modal="true"
         aria-label="键盘快捷键"
       >
-        <div className="keep-shortcuts-header">键盘快捷键</div>
-        <div className="keep-shortcuts-list">
-          {SHORTCUTS.map((item) => (
-            <div key={item.keys} className="keep-shortcut-row">
-              <span>{item.desc}</span>
-              <kbd className="keep-shortcut-kbd">{item.keys}</kbd>
-            </div>
-          ))}
-        </div>
-        <div className="keep-edit-labels-footer">
-          <button type="button" className="keep-close-btn" onClick={onClose}>
-            关闭
+        <div className="keep-shortcuts-header">
+          <span>键盘快捷键</span>
+          <button
+            type="button"
+            className="keep-icon-btn"
+            onClick={onClose}
+            title="关闭"
+            aria-label="关闭"
+          >
+            <X size={18} />
           </button>
+        </div>
+        <div className="keep-shortcuts-scroll">
+          <table className="keep-shortcuts-table" aria-label="键盘快捷键一览表">
+            <tbody>
+              {KEEP_SHORTCUT_GROUPS.map((group) => (
+                <ShortcutGroupRows key={group.title} title={group.title} items={group.items} />
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
+  )
+}
+
+function ShortcutGroupRows({
+  title,
+  items,
+}: {
+  title: string
+  items: { keys: string; desc: string }[]
+}) {
+  return (
+    <>
+      <tr className="keep-shortcut-group-row">
+        <th colSpan={2}>{title}</th>
+      </tr>
+      {items.map((item) => (
+        <tr key={`${title}-${item.keys}`} className="keep-shortcut-item-row">
+          <td className="keep-shortcut-desc">{item.desc}</td>
+          <td className="keep-shortcut-keys">
+            <kbd className="keep-shortcut-kbd">{item.keys}</kbd>
+          </td>
+        </tr>
+      ))}
+    </>
   )
 }
