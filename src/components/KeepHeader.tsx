@@ -1,6 +1,8 @@
 import {
   Archive,
+  ArrowLeft,
   FolderOpen,
+  Keyboard,
   LayoutGrid,
   Lightbulb,
   Menu,
@@ -17,8 +19,8 @@ import {
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { KEEP_COLORS, routeTitle } from '../lib/keep'
-import type { KeepRoute, ThemeMode, ViewMode } from '../types/note'
+import { getColorLabel, KEEP_COLORS, routeTitle } from '../lib/keep'
+import type { KeepRoute, SearchTypeFilter, ThemeMode, ViewMode } from '../types/note'
 import { ColorPalettePopover, LabelPickerPopover } from './KeepPopovers'
 
 interface KeepHeaderProps {
@@ -28,6 +30,12 @@ interface KeepHeaderProps {
   onSearchChange: (q: string) => void
   colorFilter: string | null
   onColorFilterChange: (color: string | null) => void
+  labelFilter: string | null
+  onLabelFilterChange: (label: string | null) => void
+  typeFilter: SearchTypeFilter | null
+  onTypeFilterChange: (type: SearchTypeFilter | null) => void
+  onEnterSearch: () => void
+  onExitSearch: () => void
   viewMode: ViewMode
   onToggleViewMode: () => void
   theme: ThemeMode
@@ -35,6 +43,7 @@ interface KeepHeaderProps {
   syncing: boolean
   onRefresh: () => void
   onOpenVault: () => void
+  onOpenShortcuts: () => void
   onToggleSidebar: () => void
   selectedCount: number
   onClearSelection: () => void
@@ -47,6 +56,13 @@ interface KeepHeaderProps {
   allLabels: string[]
 }
 
+const TYPE_LABEL: Record<SearchTypeFilter, string> = {
+  reminders: '提醒',
+  lists: '列表',
+  images: '图片',
+  urls: '网址',
+}
+
 export function KeepHeader({
   route,
   vaultPath,
@@ -54,6 +70,12 @@ export function KeepHeader({
   onSearchChange,
   colorFilter,
   onColorFilterChange,
+  labelFilter,
+  onLabelFilterChange,
+  typeFilter,
+  onTypeFilterChange,
+  onEnterSearch,
+  onExitSearch,
   viewMode,
   onToggleViewMode,
   theme,
@@ -61,6 +83,7 @@ export function KeepHeader({
   syncing,
   onRefresh,
   onOpenVault,
+  onOpenShortcuts,
   onToggleSidebar,
   selectedCount,
   onClearSelection,
@@ -73,11 +96,9 @@ export function KeepHeader({
   allLabels,
 }: KeepHeaderProps) {
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [searchFocused, setSearchFocused] = useState(false)
   const [bulkPopover, setBulkPopover] = useState<'color' | 'label' | null>(null)
 
   const settingsRef = useRef<HTMLDivElement>(null)
-  const searchRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -85,14 +106,12 @@ export function KeepHeader({
       if (settingsRef.current && !settingsRef.current.contains(event.target as Node)) {
         setSettingsOpen(false)
       }
-      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
-        setSearchFocused(false)
-      }
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        searchInputRef.current?.focus()
+        onEnterSearch()
+        window.requestAnimationFrame(() => searchInputRef.current?.focus())
       }
     }
     document.addEventListener('mousedown', onDocClick)
@@ -101,9 +120,11 @@ export function KeepHeader({
       document.removeEventListener('mousedown', onDocClick)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [])
+  }, [onEnterSearch])
 
   const vaultName = vaultPath?.split(/[\\/]/).filter(Boolean).at(-1) ?? 'LightMD'
+  const inSearch = route.kind === 'search'
+  const hasAnyFilter = Boolean(searchQuery || colorFilter || labelFilter || typeFilter)
 
   if (selectedCount > 0) {
     return (
@@ -218,32 +239,65 @@ export function KeepHeader({
         )}
       </div>
 
-      <div className="keep-header-center" ref={searchRef}>
-        <div className={`keep-search-box ${searchFocused ? 'is-focused' : ''}`}>
-          <button
-            type="button"
-            className="keep-icon-btn"
-            onClick={() => searchInputRef.current?.focus()}
-            aria-label="搜索"
-          >
-            <Search size={18} />
-          </button>
-          <input
-            ref={searchInputRef}
-            type="text"
-            className="keep-search-input"
-            placeholder="搜索"
-            value={searchQuery}
-            onFocus={() => setSearchFocused(true)}
-            onChange={(event) => onSearchChange(event.target.value)}
-          />
-          {colorFilter ? (
+      <div className="keep-header-center">
+        <div className={`keep-search-box ${inSearch ? 'is-focused' : ''}`}>
+          {inSearch ? (
             <button
               type="button"
-              className="keep-search-color-chip"
-              onClick={() => onColorFilterChange(null)}
-              title="清除颜色筛选"
+              className="keep-icon-btn"
+              onClick={() => {
+                onExitSearch()
+                searchInputRef.current?.blur()
+              }}
+              title="退出搜索"
+              aria-label="退出搜索"
             >
+              <ArrowLeft size={18} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="keep-icon-btn"
+              onClick={() => {
+                onEnterSearch()
+                searchInputRef.current?.focus()
+              }}
+              aria-label="搜索"
+            >
+              <Search size={18} />
+            </button>
+          )}
+
+          {typeFilter ? (
+            <span className="keep-search-chip">
+              <span>{TYPE_LABEL[typeFilter]}</span>
+              <button
+                type="button"
+                className="keep-search-chip-x"
+                onClick={() => onTypeFilterChange(null)}
+                aria-label="移除类型筛选"
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ) : null}
+
+          {labelFilter ? (
+            <span className="keep-search-chip">
+              <span>{labelFilter}</span>
+              <button
+                type="button"
+                className="keep-search-chip-x"
+                onClick={() => onLabelFilterChange(null)}
+                aria-label="移除标签筛选"
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ) : null}
+
+          {colorFilter ? (
+            <span className="keep-search-chip">
               <span
                 className="keep-search-color-dot"
                 style={{
@@ -253,50 +307,56 @@ export function KeepHeader({
                     ] ?? '#fff',
                 }}
               />
-              <X size={12} />
-            </button>
+              <span>{getColorLabel(colorFilter)}</span>
+              <button
+                type="button"
+                className="keep-search-chip-x"
+                onClick={() => onColorFilterChange(null)}
+                aria-label="移除颜色筛选"
+              >
+                <X size={12} />
+              </button>
+            </span>
           ) : null}
-          {searchQuery || colorFilter ? (
+
+          <input
+            ref={searchInputRef}
+            id="keep-global-search-input"
+            type="text"
+            className="keep-search-input"
+            placeholder="搜索"
+            value={searchQuery}
+            onFocus={onEnterSearch}
+            onChange={(event) => {
+              if (!inSearch) onEnterSearch()
+              onSearchChange(event.target.value)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                onExitSearch()
+                searchInputRef.current?.blur()
+              }
+            }}
+          />
+
+          {hasAnyFilter ? (
             <button
               type="button"
               className="keep-icon-btn"
               onClick={() => {
                 onSearchChange('')
                 onColorFilterChange(null)
+                onLabelFilterChange(null)
+                onTypeFilterChange(null)
+                searchInputRef.current?.focus()
               }}
+              title="清除搜索条件"
               aria-label="清除搜索"
             >
               <X size={18} />
             </button>
           ) : null}
         </div>
-
-        {searchFocused ? (
-          <div className="keep-search-dropdown">
-            <div className="keep-search-dropdown-label">按颜色筛选</div>
-            <div className="keep-search-color-row">
-              {KEEP_COLORS.map((swatch) => {
-                const active = colorFilter === swatch.id
-                return (
-                  <button
-                    key={swatch.id}
-                    type="button"
-                    className={`keep-color-swatch keep-color-swatch--sm ${active ? 'is-active' : ''}`}
-                    style={{
-                      backgroundColor: theme === 'dark' ? swatch.darkBg : swatch.lightBg,
-                      borderColor: theme === 'dark' ? swatch.darkBorder : swatch.lightBorder,
-                    }}
-                    title={swatch.label}
-                    onClick={() => {
-                      onColorFilterChange(active ? null : swatch.id)
-                      setSearchFocused(false)
-                    }}
-                  />
-                )
-              })}
-            </div>
-          </div>
-        ) : null}
       </div>
 
       <div className="keep-header-right">
@@ -304,7 +364,7 @@ export function KeepHeader({
           type="button"
           className={`keep-icon-btn keep-icon-btn--lg ${syncing ? 'is-spinning' : ''}`}
           onClick={onRefresh}
-          title="刷新本地笔记"
+          title="刷新"
           aria-label="刷新"
         >
           <RefreshCw size={19} />
@@ -342,6 +402,17 @@ export function KeepHeader({
               >
                 {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
                 <span>{theme === 'dark' ? '停用深色主题' : '启用深色主题'}</span>
+              </button>
+              <button
+                type="button"
+                className="keep-menu-item"
+                onClick={() => {
+                  onOpenShortcuts()
+                  setSettingsOpen(false)
+                }}
+              >
+                <Keyboard size={15} />
+                <span>键盘快捷键</span>
               </button>
               <button
                 type="button"

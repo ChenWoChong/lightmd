@@ -57,7 +57,10 @@ export type KeepRoute =
   | { kind: 'reminders' }
   | { kind: 'archive' }
   | { kind: 'trash' }
+  | { kind: 'search' }
   | { kind: 'label'; label: string }
+
+export type SearchTypeFilter = 'reminders' | 'lists' | 'images' | 'urls'
 
 export type ViewMode = 'grid' | 'list'
 export type ThemeMode = 'light' | 'dark'

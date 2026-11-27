@@ -1,4 +1,4 @@
-import { Check, DropletOff, Plus, Search, X } from 'lucide-react'
+import { ArrowLeft, Check, DropletOff, Plus, Search, X } from 'lucide-react'
 import { useState } from 'react'
 import { KEEP_COLORS } from '../lib/keep'
 import type { ThemeMode } from '../types/note'
@@ -57,6 +57,7 @@ interface LabelPickerPopoverProps {
   selectedLabels: string[]
   onToggleLabel: (label: string) => void
   onCreateAndAddLabel: (label: string) => Promise<void> | void
+  onBack?: () => void
 }
 
 export function LabelPickerPopover({
@@ -64,6 +65,7 @@ export function LabelPickerPopover({
   selectedLabels,
   onToggleLabel,
   onCreateAndAddLabel,
+  onBack,
 }: LabelPickerPopoverProps) {
   const [query, setQuery] = useState('')
   const trimmed = query.trim()
@@ -79,7 +81,20 @@ export function LabelPickerPopover({
       role="dialog"
       aria-label="添加标签"
     >
-      <div className="keep-popover-title">为记事添加标签</div>
+      <div className="keep-popover-header-row">
+        {onBack ? (
+          <button
+            type="button"
+            className="keep-icon-btn keep-icon-btn--sm"
+            onClick={onBack}
+            aria-label="返回"
+          >
+            <ArrowLeft size={14} />
+          </button>
+        ) : null}
+        <div className="keep-popover-title">为记事添加标签</div>
+      </div>
+
       <div className="keep-label-search-row">
         <input
           type="text"
@@ -219,6 +234,7 @@ interface NoteMoreMenuProps {
   onOpenLabels: () => void
   onDuplicate?: () => void
   onToggleChecklist: () => void
+  onCopyText?: () => void
 }
 
 export function NoteMoreMenu({
@@ -229,6 +245,7 @@ export function NoteMoreMenu({
   onOpenLabels,
   onDuplicate,
   onToggleChecklist,
+  onCopyText,
 }: NoteMoreMenuProps) {
   return (
     <div
@@ -252,6 +269,11 @@ export function NoteMoreMenu({
       <button type="button" className="keep-menu-item" role="menuitem" onClick={onToggleChecklist}>
         {isChecklist ? '隐藏复选框' : '显示复选框'}
       </button>
+      {onCopyText ? (
+        <button type="button" className="keep-menu-item" role="menuitem" onClick={onCopyText}>
+          复制 Markdown 文本
+        </button>
+      ) : null}
     </div>
   )
 }

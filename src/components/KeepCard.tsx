@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   checklistToMarkdown,
   extractLinks,
@@ -37,21 +37,41 @@ interface KeepCardProps {
   note: KeepNote
   theme: ThemeMode
   selected: boolean
+  focused?: boolean
+  searchQuery?: string
   allLabels: string[]
   onSelectToggle: (id: string) => void
   onOpen: (id: string) => void
+  onNavigateLabel: (label: string) => void
   onPatch: (note: KeepNote, patch: Partial<SaveNotePayload>) => Promise<unknown>
   onToggleTask: (note: KeepNote, index: number) => Promise<void>
   onToggleArchive: (note: KeepNote) => Promise<void>
   onMoveToTrash: (note: KeepNote) => Promise<void>
   onRestore: (note: KeepNote) => Promise<void>
-  onDeleteForever: (note: KeepNote) => Promise<void>
+  onRequestDeleteForever: (note: KeepNote) => void
   onDuplicate: (note: KeepNote) => Promise<void>
+  onCopyText: (note: KeepNote) => void
   onCreateLabel: (label: string) => Promise<void>
   onAttachImage: (file: File) => Promise<string | null>
 }
 
-function renderInlineTextWithLinks(text: string) {
+function highlightText(text: string, query: string): ReactNode {
+  const needle = query.trim()
+  if (!needle) return text
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const parts = text.split(new RegExp(`(${escaped})`, 'gi'))
+  return parts.map((part, idx) =>
+    part.toLowerCase() === needle.toLowerCase() ? (
+      <mark key={idx} className="keep-search-highlight">
+        {part}
+      </mark>
+    ) : (
+      part
+    ),
+  )
+}
+
+function renderInlineTextWithLinks(text: string, query: string) {
   const parts = text.split(/(https?:\/\/[^\s)>"'\]`]+)/g)
   return parts.map((part, idx) => {
     if (/^https?:\/\//.test(part)) {
@@ -64,11 +84,11 @@ function renderInlineTextWithLinks(text: string) {
           className="keep-inline-link"
           onClick={(event) => event.stopPropagation()}
         >
-          {part}
+          {highlightText(part, query)}
         </a>
       )
     }
-    return <span key={idx}>{part}</span>
+    return <span key={idx}>{highlightText(part, query)}</span>
   })
 }
 
@@ -76,16 +96,20 @@ export function KeepCard({
   note,
   theme,
   selected,
+  focused = false,
+  searchQuery = '',
   allLabels,
   onSelectToggle,
   onOpen,
+  onNavigateLabel,
   onPatch,
   onToggleTask,
   onToggleArchive,
   onMoveToTrash,
   onRestore,
-  onDeleteForever,
+  onRequestDeleteForever,
   onDuplicate,
+  onCopyText,
   onCreateLabel,
   onAttachImage,
 }: KeepCardProps) {
@@ -102,8 +126,17 @@ export function KeepCard({
         setPopover(null)
       }
     }
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPopover(null)
+      }
+    }
     document.addEventListener('mousedown', onOutside)
-    return () => document.removeEventListener('mousedown', onOutside)
+    window.addEventListener('keydown', onEscape)
+    return () => {
+      document.removeEventListener('mousedown', onOutside)
+      window.removeEventListener('keydown', onEscape)
+    }
   }, [popover])
 
   const surface = getNoteSurface(note.color, theme)
@@ -142,7 +175,7 @@ export function KeepCard({
   return (
     <article
       ref={cardRef}
-      className={`keep-card ${selected ? 'is-selected' : ''} ${popover ? 'has-popover' : ''}`}
+      className={`keep-card ${selected ? 'is-selected' : ''} ${focused ? 'is-keyboard-focused' : ''} ${popover ? 'has-popover' : ''}`}
       style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
       onClick={() => onOpen(note.id)}
     >
@@ -154,7 +187,6 @@ export function KeepCard({
         onChange={(event) => void handleImagePick(event)}
       />
 
-      {/* Top-left selection checkmark */}
       <button
         type="button"
         className={`keep-card-select ${selected ? 'is-selected' : ''}`}
@@ -168,7 +200,6 @@ export function KeepCard({
         <Check size={13} strokeWidth={3} />
       </button>
 
-      {/* Top-right pin button */}
       {!note.trashed ? (
         <button
           type="button"
@@ -184,7 +215,6 @@ export function KeepCard({
         </button>
       ) : null}
 
-      {/* Attached images */}
       {note.images.length > 0 ? (
         <div className="keep-card-images">
           {note.images.map((src, idx) => (
@@ -194,7 +224,9 @@ export function KeepCard({
       ) : null}
 
       <div className="keep-card-inner">
-        {note.title ? <h3 className="keep-card-title">{note.title}</h3> : null}
+        {note.title ? (
+          <h3 className="keep-card-title">{highlightText(note.title, searchQuery)}</h3>
+        ) : null}
 
         {note.isChecklist ? (
           <div className="keep-card-checklist">
@@ -208,9 +240,12 @@ export function KeepCard({
                   type="checkbox"
                   className="keep-checkbox"
                   checked={false}
+                  disabled={note.trashed}
                   onChange={() => void onToggleTask(note, idx)}
                 />
-                <span className="keep-card-check-text">{renderInlineTextWithLinks(item.text)}</span>
+                <span className="keep-card-check-text">
+                  {renderInlineTextWithLinks(item.text, searchQuery)}
+                </span>
               </div>
             ))}
             {unchecked.length > 10 ? (
@@ -234,10 +269,11 @@ export function KeepCard({
                           type="checkbox"
                           className="keep-checkbox"
                           checked
+                          disabled={note.trashed}
                           onChange={() => void onToggleTask(note, idx)}
                         />
                         <span className="keep-card-check-text">
-                          {renderInlineTextWithLinks(item.text)}
+                          {renderInlineTextWithLinks(item.text, searchQuery)}
                         </span>
                       </div>
                     ))
@@ -246,55 +282,71 @@ export function KeepCard({
             ) : null}
           </div>
         ) : plainBody ? (
-          <div className="keep-card-body">{renderInlineTextWithLinks(plainBody)}</div>
+          <div className="keep-card-body">{renderInlineTextWithLinks(plainBody, searchQuery)}</div>
         ) : null}
 
-        {note.reminder || note.labels.length > 0 || note.archived ? (
+        {note.reminder || note.labels.length > 0 ? (
           <div className="keep-chip-row keep-chip-row--card">
             {note.reminder ? (
               <span
-                className="keep-chip keep-chip--reminder"
-                onClick={(event) => event.stopPropagation()}
+                className="keep-chip keep-chip--reminder keep-chip--clickable"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  if (!note.trashed) {
+                    setPopover((p) => (p === 'reminder' ? null : 'reminder'))
+                  }
+                }}
               >
                 <Clock size={11} />
                 <span>{note.reminder}</span>
-                <button
-                  type="button"
-                  className="keep-chip-remove"
-                  onClick={() => void onPatch(note, { reminder: null })}
-                  aria-label="移除提醒"
-                >
-                  <X size={10} />
-                </button>
+                {!note.trashed ? (
+                  <button
+                    type="button"
+                    className="keep-chip-remove"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      void onPatch(note, { reminder: null })
+                    }}
+                    aria-label="移除提醒"
+                  >
+                    <X size={10} />
+                  </button>
+                ) : null}
               </span>
             ) : null}
 
             {note.labels.map((label) => (
               <span
                 key={label}
-                className="keep-chip"
-                onClick={(event) => event.stopPropagation()}
+                className="keep-chip keep-chip--clickable"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onNavigateLabel(label)
+                }}
+                title={`查看标签“${label}”`}
               >
                 <span>{label}</span>
-                <button
-                  type="button"
-                  className="keep-chip-remove"
-                  onClick={() =>
-                    void onPatch(note, {
-                      labels: note.labels.filter((l) => l !== label),
-                    })
-                  }
-                  aria-label={`移除标签 ${label}`}
-                >
-                  <X size={10} />
-                </button>
+                {!note.trashed ? (
+                  <button
+                    type="button"
+                    className="keep-chip-remove"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      void onPatch(note, {
+                        labels: note.labels.filter((l) => l !== label),
+                      })
+                    }}
+                    aria-label={`移除标签 ${label}`}
+                  >
+                    <X size={10} />
+                  </button>
+                ) : null}
               </span>
             ))}
           </div>
         ) : null}
       </div>
 
-      {/* Link preview strips like Google Keep */}
       {links.length > 0 ? (
         <div className="keep-card-links" onClick={(event) => event.stopPropagation()}>
           {links.map((link) => (
@@ -316,7 +368,6 @@ export function KeepCard({
         </div>
       ) : null}
 
-      {/* Hover action bar */}
       <div className="keep-card-toolbar" onClick={(event) => event.stopPropagation()}>
         {note.trashed ? (
           <div className="keep-card-toolbar-actions">
@@ -324,7 +375,7 @@ export function KeepCard({
               type="button"
               className="keep-icon-btn"
               title="彻底删除"
-              onClick={() => void onDeleteForever(note)}
+              onClick={() => onRequestDeleteForever(note)}
             >
               <Trash2 size={15} />
             </button>
@@ -417,6 +468,10 @@ export function KeepCard({
                     void onDuplicate(note)
                     setPopover(null)
                   }}
+                  onCopyText={() => {
+                    onCopyText(note)
+                    setPopover(null)
+                  }}
                   onToggleChecklist={() => {
                     void onPatch(note, {
                       isChecklist: !note.isChecklist,
@@ -432,6 +487,7 @@ export function KeepCard({
                 <LabelPickerPopover
                   allLabels={allLabels}
                   selectedLabels={note.labels}
+                  onBack={() => setPopover('more')}
                   onToggleLabel={(label) => {
                     const nextLabels = note.labels.includes(label)
                       ? note.labels.filter((l) => l !== label)

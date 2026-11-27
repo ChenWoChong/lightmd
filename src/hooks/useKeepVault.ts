@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { parseHashRoute, toHashRoute, toggleChecklistMarkdown } from '../lib/keep'
+import {
+  noteContainsUrl,
+  parseHashRoute,
+  toHashRoute,
+  toggleChecklistMarkdown,
+} from '../lib/keep'
 import {
   deleteKeepNoteForever,
   deleteLabel as deleteLabelApi,
@@ -17,6 +22,7 @@ import type {
   KeepRoute,
   KeepToast,
   SaveNotePayload,
+  SearchTypeFilter,
   ThemeMode,
   ViewMode,
 } from '../types/note'
@@ -48,10 +54,18 @@ export function useKeepVault() {
   const [notes, setNotes] = useState<KeepNote[]>([])
   const [labels, setLabels] = useState<string[]>([])
   const [route, setRouteState] = useState<KeepRoute>(() => parseHashRoute(window.location.hash))
+  const lastNonSearchRouteRef = useRef<KeepRoute>(
+    parseHashRoute(window.location.hash).kind === 'search'
+      ? { kind: 'label', label: 'ARTS' }
+      : parseHashRoute(window.location.hash),
+  )
+
   const [theme, setTheme] = useState<ThemeMode>(loadInitialTheme)
   const [viewMode, setViewMode] = useState<ViewMode>(loadInitialView)
   const [searchQuery, setSearchQuery] = useState('')
   const [colorFilter, setColorFilter] = useState<string | null>(null)
+  const [labelFilter, setLabelFilter] = useState<string | null>(null)
+  const [typeFilter, setTypeFilter] = useState<SearchTypeFilter | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -68,7 +82,7 @@ export function useKeepVault() {
     setToast({ id: Date.now(), message, undo })
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null)
-    }, 5000)
+    }, 5500)
   }, [])
 
   const dismissToast = useCallback(() => {
@@ -80,6 +94,9 @@ export function useKeepVault() {
   }, [])
 
   const setRoute = useCallback((nextRoute: KeepRoute) => {
+    if (nextRoute.kind !== 'search') {
+      lastNonSearchRouteRef.current = nextRoute
+    }
     setRouteState(nextRoute)
     setSelectedIds([])
     const targetHash = toHashRoute(nextRoute)
@@ -88,12 +105,33 @@ export function useKeepVault() {
     }
   }, [])
 
+  const enterSearchMode = useCallback(() => {
+    if (route.kind !== 'search') {
+      lastNonSearchRouteRef.current = route
+      setRoute({ kind: 'search' })
+    }
+  }, [route, setRoute])
+
+  const exitSearchMode = useCallback(() => {
+    setSearchQuery('')
+    setColorFilter(null)
+    setLabelFilter(null)
+    setTypeFilter(null)
+    if (route.kind === 'search') {
+      setRoute(lastNonSearchRouteRef.current)
+    }
+  }, [route.kind, setRoute])
+
   useEffect(() => {
     if (!window.location.hash) {
       window.location.hash = toHashRoute(route)
     }
     const onHashChange = () => {
-      setRouteState(parseHashRoute(window.location.hash))
+      const parsed = parseHashRoute(window.location.hash)
+      if (parsed.kind !== 'search') {
+        lastNonSearchRouteRef.current = parsed
+      }
+      setRouteState(parsed)
       setSelectedIds([])
     }
     window.addEventListener('hashchange', onHashChange)
@@ -243,7 +281,7 @@ export function useKeepVault() {
         pinned: nextArchived ? false : note.pinned,
         trashed: false,
       })
-      showToast(nextArchived ? '已归档记事' : '已取消归档记事', () => {
+      showToast(nextArchived ? '记事已归档' : '已取消归档记事', () => {
         void patchNote(note, { archived: note.archived, pinned: note.pinned, trashed: note.trashed })
       })
     },
@@ -254,7 +292,7 @@ export function useKeepVault() {
     async (note: KeepNote) => {
       await patchNote(note, { trashed: true, pinned: false })
       if (activeNoteId === note.id) setActiveNoteId(null)
-      showToast('已将记事移至回收站', () => {
+      showToast('记事已移至回收站', () => {
         void patchNote(note, { trashed: false, pinned: note.pinned })
       })
     },
@@ -345,8 +383,11 @@ export function useKeepVault() {
       if (route.kind === 'label' && route.label === oldName) {
         setRoute({ kind: 'label', label: clean })
       }
+      if (labelFilter === oldName) {
+        setLabelFilter(clean)
+      }
     },
-    [route, setRoute, vaultPath],
+    [labelFilter, route, setRoute, vaultPath],
   )
 
   const deleteLabel = useCallback(
@@ -358,8 +399,11 @@ export function useKeepVault() {
       if (route.kind === 'label' && route.label === name) {
         setRoute({ kind: 'home' })
       }
+      if (labelFilter === name) {
+        setLabelFilter(null)
+      }
     },
-    [route, setRoute, vaultPath],
+    [labelFilter, route, setRoute, vaultPath],
   )
 
   const attachImageFromFile = useCallback(
@@ -380,21 +424,46 @@ export function useKeepVault() {
   const clearSelection = useCallback(() => setSelectedIds([]), [])
 
   const bulkUpdate = useCallback(
-    async (updater: (note: KeepNote) => Partial<SaveNotePayload>, message?: string) => {
+    async (updater: (note: KeepNote) => Partial<SaveNotePayload>, message?: string, undoable = false) => {
       const targets = notes.filter((n) => selectedIds.includes(n.id))
       await Promise.all(targets.map((n) => patchNote(n, updater(n))))
       setSelectedIds([])
-      if (message) showToast(message)
+      if (message) {
+        showToast(
+          message,
+          undoable
+            ? () => {
+                void Promise.all(
+                  targets.map((orig) =>
+                    patchNote(orig, {
+                      pinned: orig.pinned,
+                      archived: orig.archived,
+                      trashed: orig.trashed,
+                      color: orig.color,
+                      labels: orig.labels,
+                    }),
+                  ),
+                )
+              }
+            : undefined,
+        )
+      }
     },
     [notes, patchNote, selectedIds, showToast],
+  )
+
+  const hasSearchCriteria = Boolean(
+    searchQuery.trim() || colorFilter || labelFilter || typeFilter,
   )
 
   const visibleNotes = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase()
 
     return notes.filter((note) => {
-      // Route filter
-      if (route.kind === 'trash') {
+      if (route.kind === 'search') {
+        if (note.trashed) return false
+        if (!hasSearchCriteria) return false
+      } else if (route.kind === 'trash') {
         if (!note.trashed) return false
       } else if (route.kind === 'archive') {
         if (note.trashed || !note.archived) return false
@@ -403,11 +472,15 @@ export function useKeepVault() {
       } else if (route.kind === 'label') {
         if (note.trashed || !note.labels.includes(route.label)) return false
       } else {
-        // home: active (non-archived, non-trashed)
         if (note.trashed || note.archived) return false
       }
 
       if (colorFilter && note.color !== colorFilter) return false
+      if (labelFilter && !note.labels.includes(labelFilter)) return false
+      if (typeFilter === 'reminders' && !note.reminder) return false
+      if (typeFilter === 'lists' && !note.isChecklist) return false
+      if (typeFilter === 'images' && note.images.length === 0) return false
+      if (typeFilter === 'urls' && !noteContainsUrl(note)) return false
 
       if (keyword) {
         const hay = `${note.title}\n${note.content}\n${note.labels.join(' ')}`.toLowerCase()
@@ -415,12 +488,20 @@ export function useKeepVault() {
       }
       return true
     })
-  }, [colorFilter, notes, route, searchQuery])
+  }, [colorFilter, hasSearchCriteria, labelFilter, notes, route, searchQuery, typeFilter])
 
   const activeNote = useMemo(
     () => notes.find((n) => n.id === activeNoteId) ?? null,
     [activeNoteId, notes],
   )
+
+  const availableSearchColors = useMemo(() => {
+    const set = new Set<string>()
+    notes.forEach((n) => {
+      if (!n.trashed) set.add(n.color || 'default')
+    })
+    return Array.from(set)
+  }, [notes])
 
   return {
     vaultPath,
@@ -429,6 +510,8 @@ export function useKeepVault() {
     labels,
     route,
     setRoute,
+    enterSearchMode,
+    exitSearchMode,
     theme,
     setTheme,
     viewMode,
@@ -437,6 +520,12 @@ export function useKeepVault() {
     setSearchQuery,
     colorFilter,
     setColorFilter,
+    labelFilter,
+    setLabelFilter,
+    typeFilter,
+    setTypeFilter,
+    hasSearchCriteria,
+    availableSearchColors,
     selectedIds,
     toggleSelectNote,
     clearSelection,
@@ -448,6 +537,7 @@ export function useKeepVault() {
     error,
     clearError: () => setError(null),
     toast,
+    showToast,
     dismissToast,
     refreshWorkspace,
     openVault,

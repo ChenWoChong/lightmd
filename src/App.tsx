@@ -1,15 +1,21 @@
-import { Archive, Bell, Lightbulb, Tag, Trash2, X } from 'lucide-react'
+import { Archive, Bell, Lightbulb, Search, Tag, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ConfirmDialog, ShortcutsModal } from './components/ConfirmDialog'
 import { EditLabelsModal } from './components/EditLabelsModal'
 import { KeepCard } from './components/KeepCard'
-import { KeepComposer } from './components/KeepComposer'
+import { KeepComposer, type KeepComposerHandle } from './components/KeepComposer'
 import { KeepHeader } from './components/KeepHeader'
 import { KeepNoteModal } from './components/KeepNoteModal'
 import { KeepSidebar } from './components/KeepSidebar'
+import { SearchExploreView } from './components/SearchExploreView'
 import { useKeepVault } from './hooks/useKeepVault'
+import { estimateNoteHeight } from './lib/keep'
 import type { KeepNote } from './types/note'
 
-function useMasonryColumnCount(containerRef: React.RefObject<HTMLDivElement | null>, viewMode: 'grid' | 'list') {
+function useMasonryColumnCount(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  viewMode: 'grid' | 'list',
+) {
   const [gridColumns, setGridColumns] = useState(3)
 
   useEffect(() => {
@@ -32,18 +38,41 @@ function useMasonryColumnCount(containerRef: React.RefObject<HTMLDivElement | nu
   return viewMode === 'list' ? 1 : gridColumns
 }
 
-function splitIntoColumns(notes: KeepNote[], columnCount: number): KeepNote[][] {
+function distributeMasonryColumns(notes: KeepNote[], columnCount: number): KeepNote[][] {
   const cols: KeepNote[][] = Array.from({ length: columnCount }, () => [])
-  notes.forEach((note, index) => {
-    cols[index % columnCount].push(note)
-  })
+  const heights = Array.from({ length: columnCount }, () => 0)
+
+  for (const note of notes) {
+    let shortestIdx = 0
+    for (let i = 1; i < columnCount; i += 1) {
+      if (heights[i] < heights[shortestIdx]) {
+        shortestIdx = i
+      }
+    }
+    cols[shortestIdx].push(note)
+    heights[shortestIdx] += estimateNoteHeight(note) + 16
+  }
+
   return cols
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
+  return target.isContentEditable || Boolean(target.closest('.ProseMirror'))
 }
 
 export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [editLabelsOpen, setEditLabelsOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false)
+  const [pendingDeleteForever, setPendingDeleteForever] = useState<KeepNote | null>(null)
+  const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null)
+
   const mainRef = useRef<HTMLDivElement>(null)
+  const composerRef = useRef<KeepComposerHandle>(null)
 
   const {
     vaultPath,
@@ -51,6 +80,8 @@ export function App() {
     labels,
     route,
     setRoute,
+    enterSearchMode,
+    exitSearchMode,
     theme,
     setTheme,
     viewMode,
@@ -59,6 +90,12 @@ export function App() {
     setSearchQuery,
     colorFilter,
     setColorFilter,
+    labelFilter,
+    setLabelFilter,
+    typeFilter,
+    setTypeFilter,
+    hasSearchCriteria,
+    availableSearchColors,
     selectedIds,
     toggleSelectNote,
     clearSelection,
@@ -70,6 +107,7 @@ export function App() {
     error,
     clearError,
     toast,
+    showToast,
     dismissToast,
     refreshWorkspace,
     openVault,
@@ -98,19 +136,122 @@ export function App() {
     }
   }, [route])
 
-  const pinnedNotes = useMemo(
-    () => (route.kind === 'trash' ? [] : visibleNotes.filter((n) => n.pinned)),
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (activeNote || editLabelsOpen || shortcutsOpen || confirmEmptyTrash || pendingDeleteForever) {
+        return
+      }
+      if (isEditableElement(event.target)) return
+
+      const key = event.key
+      if (key === 'c' || key === 'C') {
+        if (route.kind !== 'trash' && route.kind !== 'archive' && route.kind !== 'search') {
+          event.preventDefault()
+          composerRef.current?.openNote()
+        }
+      } else if (key === '/') {
+        event.preventDefault()
+        enterSearchMode()
+        window.requestAnimationFrame(() => {
+          document.getElementById('keep-global-search-input')?.focus()
+        })
+      } else if (key === '?') {
+        event.preventDefault()
+        setShortcutsOpen(true)
+      } else if (key === 'Escape') {
+        if (selectedIds.length > 0) {
+          clearSelection()
+        } else if (route.kind === 'search') {
+          exitSearchMode()
+        } else {
+          setFocusedNoteId(null)
+        }
+      } else if ((key === 'j' || key === 'J' || key === 'k' || key === 'K') && visibleNotes.length > 0) {
+        event.preventDefault()
+        const delta = key === 'j' || key === 'J' ? 1 : -1
+        const currentIdx = focusedNoteId
+          ? visibleNotes.findIndex((n) => n.id === focusedNoteId)
+          : -1
+        const nextIdx =
+          currentIdx === -1
+            ? delta > 0
+              ? 0
+              : visibleNotes.length - 1
+            : (currentIdx + delta + visibleNotes.length) % visibleNotes.length
+        setFocusedNoteId(visibleNotes[nextIdx].id)
+      } else if (key === 'Enter' && focusedNoteId) {
+        event.preventDefault()
+        setActiveNoteId(focusedNoteId)
+      } else if ((key === 'e' || key === 'E') && (selectedIds.length > 0 || focusedNoteId)) {
+        event.preventDefault()
+        if (selectedIds.length > 0) {
+          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
+        } else if (focusedNoteId) {
+          const target = visibleNotes.find((n) => n.id === focusedNoteId)
+          if (target) void toggleArchive(target)
+        }
+      } else if ((key === 'Delete' || key === '#') && (selectedIds.length > 0 || focusedNoteId)) {
+        event.preventDefault()
+        if (selectedIds.length > 0) {
+          void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
+        } else if (focusedNoteId) {
+          const target = visibleNotes.find((n) => n.id === focusedNoteId)
+          if (target) void moveToTrash(target)
+        }
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    activeNote,
+    bulkUpdate,
+    clearSelection,
+    confirmEmptyTrash,
+    editLabelsOpen,
+    enterSearchMode,
+    exitSearchMode,
+    focusedNoteId,
+    moveToTrash,
+    pendingDeleteForever,
+    route.kind,
+    selectedIds.length,
+    setActiveNoteId,
+    shortcutsOpen,
+    toggleArchive,
+    visibleNotes,
+  ])
+
+  const handleCopyNoteText = (note: KeepNote) => {
+    const text = note.title ? `${note.title}\n\n${note.content}` : note.content
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => showToast('已复制记事内容'))
+      .catch(() => showToast('复制失败，请检查剪贴板权限'))
+  }
+
+  const pinnedNotes = useMemo(() => {
+    if (route.kind === 'trash' || route.kind === 'search') return []
+    return visibleNotes.filter((n) => n.pinned)
+  }, [route.kind, visibleNotes])
+
+  const otherNotes = useMemo(() => {
+    if (route.kind === 'trash') return visibleNotes
+    if (route.kind === 'search') return visibleNotes.filter((n) => !n.archived)
+    return visibleNotes.filter((n) => !n.pinned)
+  }, [route.kind, visibleNotes])
+
+  const archivedSearchNotes = useMemo(
+    () => (route.kind === 'search' ? visibleNotes.filter((n) => n.archived) : []),
     [route.kind, visibleNotes],
   )
-  const otherNotes = useMemo(
-    () => (route.kind === 'trash' ? visibleNotes : visibleNotes.filter((n) => !n.pinned)),
-    [route.kind, visibleNotes],
-  )
+
   const showSectionHeaders = pinnedNotes.length > 0 && otherNotes.length > 0
 
   const renderSection = (sectionNotes: KeepNote[], heading?: string) => {
     if (sectionNotes.length === 0) return null
-    const cols = splitIntoColumns(sectionNotes, columnCount)
+    const cols = distributeMasonryColumns(sectionNotes, columnCount)
 
     return (
       <section className="keep-section">
@@ -131,16 +272,20 @@ export function App() {
                   note={note}
                   theme={theme}
                   selected={selectedIds.includes(note.id)}
+                  focused={focusedNoteId === note.id}
+                  searchQuery={route.kind === 'search' ? searchQuery : ''}
                   allLabels={labels}
                   onSelectToggle={toggleSelectNote}
                   onOpen={setActiveNoteId}
+                  onNavigateLabel={(label) => setRoute({ kind: 'label', label })}
                   onPatch={patchNote}
                   onToggleTask={toggleNoteTask}
                   onToggleArchive={toggleArchive}
                   onMoveToTrash={moveToTrash}
                   onRestore={restoreFromTrash}
-                  onDeleteForever={deleteForever}
+                  onRequestDeleteForever={setPendingDeleteForever}
                   onDuplicate={duplicateNote}
+                  onCopyText={handleCopyNoteText}
                   onCreateLabel={addLabel}
                   onAttachImage={attachImageFromFile}
                 />
@@ -162,13 +307,15 @@ export function App() {
         return <Trash2 size={96} strokeWidth={1.1} />
       case 'label':
         return <Tag size={96} strokeWidth={1.1} />
+      case 'search':
+        return <Search size={96} strokeWidth={1.1} />
       default:
         return <Lightbulb size={96} strokeWidth={1.1} />
     }
   }
 
   const emptyText = () => {
-    if (searchQuery || colorFilter) return '没有匹配的记事'
+    if (route.kind === 'search') return '没有匹配的记事'
     switch (route.kind) {
       case 'reminders':
         return '带有即将到来提醒的记事会显示在这里'
@@ -192,6 +339,12 @@ export function App() {
         onSearchChange={setSearchQuery}
         colorFilter={colorFilter}
         onColorFilterChange={setColorFilter}
+        labelFilter={labelFilter}
+        onLabelFilterChange={setLabelFilter}
+        typeFilter={typeFilter}
+        onTypeFilterChange={setTypeFilter}
+        onEnterSearch={enterSearchMode}
+        onExitSearch={exitSearchMode}
         viewMode={viewMode}
         onToggleViewMode={() => setViewMode((prev) => (prev === 'grid' ? 'list' : 'grid'))}
         theme={theme}
@@ -199,25 +352,29 @@ export function App() {
         syncing={syncing}
         onRefresh={() => void refreshWorkspace()}
         onOpenVault={() => void openVault()}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         onToggleSidebar={() => setSidebarCollapsed((prev) => !prev)}
         selectedCount={selectedIds.length}
         onClearSelection={clearSelection}
-        onBulkPin={() => void bulkUpdate(() => ({ pinned: true, archived: false }), '已置顶选中记事')}
-        onBulkColor={(color) => void bulkUpdate(() => ({ color }), '已更新背景颜色')}
+        onBulkPin={() =>
+          void bulkUpdate(() => ({ pinned: true, archived: false }), '已置顶选中记事', true)
+        }
+        onBulkColor={(color) => void bulkUpdate(() => ({ color }), '已更新背景颜色', true)}
         onBulkToggleLabel={(label) =>
           void bulkUpdate(
             (n) => ({
               labels: n.labels.includes(label) ? n.labels : [...n.labels, label],
             }),
             `已添加标签“${label}”`,
+            true,
           )
         }
         onBulkCreateLabel={addLabel}
         onBulkArchive={() =>
-          void bulkUpdate(() => ({ archived: true, pinned: false }), '已归档选中记事')
+          void bulkUpdate(() => ({ archived: true, pinned: false }), '记事已归档', true)
         }
         onBulkTrash={() =>
-          void bulkUpdate(() => ({ trashed: true, pinned: false }), '已将选中记事移至回收站')
+          void bulkUpdate(() => ({ trashed: true, pinned: false }), '记事已移至回收站', true)
         }
         allLabels={labels}
       />
@@ -249,14 +406,15 @@ export function App() {
                 <button
                   type="button"
                   className="keep-trash-empty-btn"
-                  onClick={() => void emptyTrash()}
+                  onClick={() => setConfirmEmptyTrash(true)}
                 >
                   清空回收站
                 </button>
               ) : null}
             </div>
-          ) : route.kind !== 'archive' ? (
+          ) : route.kind !== 'archive' && route.kind !== 'search' ? (
             <KeepComposer
+              ref={composerRef}
               route={route}
               theme={theme}
               allLabels={labels}
@@ -270,22 +428,29 @@ export function App() {
             <div className="keep-empty-state">
               <div className="keep-empty-text">正在加载记事…</div>
             </div>
+          ) : route.kind === 'search' && !hasSearchCriteria ? (
+            <SearchExploreView
+              theme={theme}
+              labels={labels}
+              availableColors={availableSearchColors}
+              onSelectType={setTypeFilter}
+              onSelectLabel={setLabelFilter}
+              onSelectColor={setColorFilter}
+            />
           ) : visibleNotes.length === 0 ? (
             <div className="keep-empty-state">
               <div className="keep-empty-icon">{emptyIcon()}</div>
               <div className="keep-empty-text">{emptyText()}</div>
             </div>
+          ) : route.kind === 'search' ? (
+            <div className="keep-notes-container">
+              {renderSection(otherNotes, archivedSearchNotes.length > 0 ? '记事' : undefined)}
+              {renderSection(archivedSearchNotes, '归档')}
+            </div>
           ) : (
             <div className="keep-notes-container">
               {renderSection(pinnedNotes, showSectionHeaders ? '已固定' : undefined)}
-              {renderSection(
-                otherNotes,
-                showSectionHeaders
-                  ? '其他'
-                  : route.kind === 'label' && otherNotes.some((n) => n.archived)
-                    ? undefined
-                    : undefined,
-              )}
+              {renderSection(otherNotes, showSectionHeaders ? '其他' : undefined)}
             </div>
           )}
         </main>
@@ -302,8 +467,9 @@ export function App() {
           onToggleArchive={toggleArchive}
           onMoveToTrash={moveToTrash}
           onRestore={restoreFromTrash}
-          onDeleteForever={deleteForever}
+          onRequestDeleteForever={setPendingDeleteForever}
           onDuplicate={duplicateNote}
+          onCopyText={handleCopyNoteText}
           onCreateLabel={addLabel}
           onAttachImage={attachImageFromFile}
         />
@@ -316,6 +482,36 @@ export function App() {
           onCreateLabel={addLabel}
           onRenameLabel={renameLabel}
           onDeleteLabel={deleteLabel}
+        />
+      ) : null}
+
+      {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
+
+      {confirmEmptyTrash ? (
+        <ConfirmDialog
+          title="要清空回收站吗？"
+          message="回收站中的所有记事都将被永久删除（磁盘上的对应 .md 文件也会移除），此操作无法撤销。"
+          confirmLabel="清空回收站"
+          destructive
+          onCancel={() => setConfirmEmptyTrash(false)}
+          onConfirm={() => {
+            void emptyTrash()
+            setConfirmEmptyTrash(false)
+          }}
+        />
+      ) : null}
+
+      {pendingDeleteForever ? (
+        <ConfirmDialog
+          title="要永久删除记事吗？"
+          message={`将从本地磁盘永久删除“${pendingDeleteForever.title || pendingDeleteForever.fileName}”，此操作无法撤销。`}
+          confirmLabel="删除"
+          destructive
+          onCancel={() => setPendingDeleteForever(null)}
+          onConfirm={() => {
+            void deleteForever(pendingDeleteForever)
+            setPendingDeleteForever(null)
+          }}
         />
       ) : null}
 

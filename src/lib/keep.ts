@@ -1,5 +1,5 @@
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
-import type { ChecklistItem, KeepColorId, KeepRoute, ThemeMode } from '../types/note'
+import type { ChecklistItem, KeepColorId, KeepNote, KeepRoute, ThemeMode } from '../types/note'
 
 export interface KeepColorSwatch {
   id: KeepColorId
@@ -32,6 +32,10 @@ export function getNoteSurface(colorId: string, theme: ThemeMode): { background:
     : { background: found.lightBg, borderColor: found.lightBorder }
 }
 
+export function getColorLabel(colorId: string): string {
+  return KEEP_COLORS.find((item) => item.id === colorId)?.label ?? colorId
+}
+
 export function parseHashRoute(hash: string): KeepRoute {
   const clean = hash.replace(/^#\/?/, '').trim()
   if (!clean) return { kind: 'label', label: 'ARTS' }
@@ -39,6 +43,7 @@ export function parseHashRoute(hash: string): KeepRoute {
   if (clean === 'reminders') return { kind: 'reminders' }
   if (clean === 'archive') return { kind: 'archive' }
   if (clean === 'trash') return { kind: 'trash' }
+  if (clean === 'search') return { kind: 'search' }
   if (clean.startsWith('label/')) {
     const label = decodeURIComponent(clean.slice('label/'.length))
     return label ? { kind: 'label', label } : { kind: 'home' }
@@ -56,6 +61,8 @@ export function toHashRoute(route: KeepRoute): string {
       return '#archive'
     case 'trash':
       return '#trash'
+    case 'search':
+      return '#search'
     case 'label':
       return `#label/${encodeURIComponent(route.label)}`
   }
@@ -71,17 +78,20 @@ export function routeTitle(route: KeepRoute): string {
       return '归档'
     case 'trash':
       return '回收站'
+    case 'search':
+      return '搜索'
     case 'label':
       return route.label
   }
 }
 
 export function parseChecklist(markdown: string): ChecklistItem[] {
+  if (!markdown) return []
   const lines = markdown.split('\n')
   const items: ChecklistItem[] = []
   lines.forEach((rawLine, index) => {
     const trimmed = rawLine.trim()
-    if (!trimmed && lines.length === 1) return
+    if (!trimmed) return
     const taskMatch = rawLine.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/)
     if (taskMatch) {
       items.push({
@@ -89,7 +99,7 @@ export function parseChecklist(markdown: string): ChecklistItem[] {
         checked: taskMatch[1].toLowerCase() === 'x',
         text: taskMatch[2],
       })
-    } else if (trimmed) {
+    } else {
       items.push({
         id: `item-${index}`,
         checked: false,
@@ -115,7 +125,6 @@ export function toggleChecklistMarkdown(markdown: string, targetIndex: number): 
 
 export function markdownToChecklist(markdown: string): string {
   const items = parseChecklist(markdown)
-  if (items.length === 0) return '- [ ] '
   return serializeChecklist(items)
 }
 
@@ -156,6 +165,10 @@ export function extractLinks(text: string): LinkPreview[] {
   return result
 }
 
+export function noteContainsUrl(note: KeepNote): boolean {
+  return /https?:\/\/[^\s)>"'\]`]+/.test(`${note.title}\n${note.content}`)
+}
+
 export function stripMarkdownSyntax(markdown: string): string {
   return markdown
     .replace(/^#{1,6}\s+/gm, '')
@@ -165,6 +178,22 @@ export function stripMarkdownSyntax(markdown: string): string {
     .replace(/`{1,3}([^`]+)`{1,3}/g, '$1')
     .replace(/(\*\*|__|\*|_|~~)/g, '')
     .trim()
+}
+
+export function estimateNoteHeight(note: KeepNote): number {
+  let height = 74
+  if (note.images.length > 0) height += 170
+  if (note.title) height += Math.ceil(note.title.length / 18) * 24 + 8
+  if (note.isChecklist) {
+    const lines = note.content ? note.content.split('\n').length : 1
+    height += Math.min(lines, 12) * 24 + 20
+  } else {
+    const len = note.content.length
+    height += Math.min(340, Math.max(24, Math.ceil(len / 22) * 20))
+  }
+  if (note.labels.length > 0 || note.reminder) height += 34
+  height += extractLinks(`${note.title}\n${note.content}`).length * 44
+  return height
 }
 
 export function formatEditedTime(timestamp: number): string {

@@ -1,5 +1,6 @@
 import { Check, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
+import { ConfirmDialog } from './ConfirmDialog'
 
 interface EditLabelsModalProps {
   labels: string[]
@@ -19,6 +20,7 @@ export function EditLabelsModal({
   const [newLabel, setNewLabel] = useState('')
   const [editingLabel, setEditingLabel] = useState<string | null>(null)
   const [editingValue, setEditingValue] = useState('')
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
 
   const submitCreate = () => {
     const clean = newLabel.trim()
@@ -84,7 +86,7 @@ export function EditLabelsModal({
                 <button
                   type="button"
                   className="keep-icon-btn keep-label-delete-swap"
-                  onClick={() => void onDeleteLabel(label)}
+                  onClick={() => setPendingDelete(label)}
                   title="删除标签"
                 >
                   <Tag size={15} className="keep-label-swap-tag" />
@@ -141,6 +143,20 @@ export function EditLabelsModal({
           </button>
         </div>
       </div>
+
+      {pendingDelete ? (
+        <ConfirmDialog
+          title="要删除标签吗？"
+          message={`我们将删除“${pendingDelete}”标签并从您的所有记事中移除该标签。系统不会删除您的记事。`}
+          confirmLabel="删除"
+          destructive
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => {
+            void onDeleteLabel(pendingDelete)
+            setPendingDelete(null)
+          }}
+        />
+      ) : null}
     </div>
   )
 }

@@ -1,0 +1,54 @@
+import {
+  Bold,
+  Code,
+  Heading1,
+  Heading2,
+  Italic,
+  List,
+  ListOrdered,
+  Quote,
+  Strikethrough,
+  Type,
+} from 'lucide-react'
+import type { KeepFormatAction } from './KeepMilkdown'
+
+interface KeepFormatBarProps {
+  onAction: (action: KeepFormatAction) => void
+}
+
+const FORMAT_BUTTONS: { action: KeepFormatAction; title: string; icon: typeof Bold }[] = [
+  { action: 'h1', title: '一级标题', icon: Heading1 },
+  { action: 'h2', title: '二级标题', icon: Heading2 },
+  { action: 'paragraph', title: '正文', icon: Type },
+  { action: 'bold', title: '粗体', icon: Bold },
+  { action: 'italic', title: '斜体', icon: Italic },
+  { action: 'strike', title: '删除线', icon: Strikethrough },
+  { action: 'code', title: '行内代码', icon: Code },
+  { action: 'bullet', title: '无序列表', icon: List },
+  { action: 'ordered', title: '有序列表', icon: ListOrdered },
+  { action: 'quote', title: '引用', icon: Quote },
+]
+
+export function KeepFormatBar({ onAction }: KeepFormatBarProps) {
+  return (
+    <div
+      className="keep-format-bar"
+      onMouseDown={(event) => event.preventDefault()}
+      role="toolbar"
+      aria-label="格式设置"
+    >
+      {FORMAT_BUTTONS.map(({ action, title, icon: Icon }) => (
+        <button
+          key={action}
+          type="button"
+          className="keep-format-btn"
+          title={title}
+          aria-label={title}
+          onClick={() => onAction(action)}
+        >
+          <Icon size={15} />
+        </button>
+      ))}
+    </div>
+  )
+}

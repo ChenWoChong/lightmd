@@ -1,14 +1,17 @@
 import {
   Archive,
   ArchiveRestore,
+  Baseline,
   Bell,
   Clock,
   Image as ImageIcon,
   MoreVertical,
   Palette,
   Pin,
+  Redo2,
   RotateCcw,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
@@ -21,7 +24,8 @@ import {
 } from '../lib/keep'
 import type { KeepNote, SaveNotePayload, ThemeMode } from '../types/note'
 import { ChecklistEditor } from './ChecklistEditor'
-import { KeepMilkdown } from './KeepMilkdown'
+import { KeepFormatBar } from './KeepFormatBar'
+import { KeepMilkdown, type KeepEditorHandle } from './KeepMilkdown'
 import {
   ColorPalettePopover,
   LabelPickerPopover,
@@ -38,8 +42,9 @@ interface KeepNoteModalProps {
   onToggleArchive: (note: KeepNote) => Promise<void>
   onMoveToTrash: (note: KeepNote) => Promise<void>
   onRestore: (note: KeepNote) => Promise<void>
-  onDeleteForever: (note: KeepNote) => Promise<void>
+  onRequestDeleteForever: (note: KeepNote) => void
   onDuplicate: (note: KeepNote) => Promise<void>
+  onCopyText: (note: KeepNote) => void
   onCreateLabel: (label: string) => Promise<void>
   onAttachImage: (file: File) => Promise<string | null>
 }
@@ -53,17 +58,20 @@ export function KeepNoteModal({
   onToggleArchive,
   onMoveToTrash,
   onRestore,
-  onDeleteForever,
+  onRequestDeleteForever,
   onDuplicate,
+  onCopyText,
   onCreateLabel,
   onAttachImage,
 }: KeepNoteModalProps) {
   const [title, setTitle] = useState(note.title)
   const [content, setContent] = useState(note.content)
+  const [formatBarOpen, setFormatBarOpen] = useState(false)
   const [popover, setPopover] = useState<'color' | 'reminder' | 'more' | 'labels' | null>(null)
   const [editorResetKey, setEditorResetKey] = useState(0)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const editorRef = useRef<KeepEditorHandle>(null)
   const latestNoteRef = useRef(note)
   const latestTitleRef = useRef(title)
   const latestContentRef = useRef(content)
@@ -87,6 +95,7 @@ export function KeepNoteModal({
       saveTimerRef.current = null
     }
     const target = latestNoteRef.current
+    if (target.trashed) return
     if (latestTitleRef.current !== target.title || latestContentRef.current !== target.content) {
       await onPatch(target, {
         title: latestTitleRef.current,
@@ -96,6 +105,7 @@ export function KeepNoteModal({
   }
 
   const scheduleDraftSave = () => {
+    if (note.trashed) return
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current)
     }
@@ -117,7 +127,11 @@ export function KeepNoteModal({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        void handleCloseRef.current()
+        if (popover) {
+          setPopover(null)
+        } else {
+          void handleCloseRef.current()
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -127,7 +141,7 @@ export function KeepNoteModal({
         window.clearTimeout(saveTimerRef.current)
       }
     }
-  }, [])
+  }, [popover])
 
   const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -150,7 +164,10 @@ export function KeepNoteModal({
       <div
         className="keep-modal"
         style={{ backgroundColor: surface.background, borderColor: surface.borderColor }}
-        onClick={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation()
+          if (popover) setPopover(null)
+        }}
         role="dialog"
         aria-modal="true"
         aria-label={title || '编辑记事'}
@@ -192,7 +209,7 @@ export function KeepNoteModal({
             <input
               type="text"
               className="keep-note-title-input keep-note-title-input--modal"
-              placeholder="标题"
+              placeholder={note.trashed ? '' : '标题'}
               value={title}
               readOnly={note.trashed}
               onChange={(event) => {
@@ -216,6 +233,7 @@ export function KeepNoteModal({
             {note.isChecklist ? (
               <ChecklistEditor
                 value={content}
+                readOnly={note.trashed}
                 onChange={(next) => {
                   setContent(next)
                   scheduleDraftSave()
@@ -223,9 +241,11 @@ export function KeepNoteModal({
               />
             ) : (
               <KeepMilkdown
+                ref={editorRef}
                 key={`${note.id}-${editorResetKey}`}
                 initialValue={content}
-                autoFocus
+                autoFocus={!note.trashed}
+                readOnly={note.trashed}
                 onChange={(next) => {
                   setContent(next)
                   scheduleDraftSave()
@@ -240,41 +260,51 @@ export function KeepNoteModal({
                 <span className="keep-chip keep-chip--reminder">
                   <Clock size={12} />
                   <span>{note.reminder}</span>
-                  <button
-                    type="button"
-                    className="keep-chip-remove"
-                    onClick={() => void onPatch(note, { reminder: null })}
-                    aria-label="移除提醒"
-                  >
-                    <X size={11} />
-                  </button>
+                  {!note.trashed ? (
+                    <button
+                      type="button"
+                      className="keep-chip-remove"
+                      onClick={() => void onPatch(note, { reminder: null })}
+                      aria-label="移除提醒"
+                    >
+                      <X size={11} />
+                    </button>
+                  ) : null}
                 </span>
               ) : null}
               {note.labels.map((label) => (
                 <span key={label} className="keep-chip">
                   <span>{label}</span>
-                  <button
-                    type="button"
-                    className="keep-chip-remove"
-                    onClick={() =>
-                      void onPatch(note, {
-                        labels: note.labels.filter((l) => l !== label),
-                      })
-                    }
-                    aria-label={`移除标签 ${label}`}
-                  >
-                    <X size={11} />
-                  </button>
+                  {!note.trashed ? (
+                    <button
+                      type="button"
+                      className="keep-chip-remove"
+                      onClick={() =>
+                        void onPatch(note, {
+                          labels: note.labels.filter((l) => l !== label),
+                        })
+                      }
+                      aria-label={`移除标签 ${label}`}
+                    >
+                      <X size={11} />
+                    </button>
+                  ) : null}
                 </span>
               ))}
             </div>
           ) : null}
 
           <div className="keep-modal-meta">
-            <span title={note.path}>{note.fileName}</span>
+            <span title={note.path}>
+              {note.trashed ? '无法在回收站中修改记事' : note.fileName}
+            </span>
             <span>{formatEditedTime(note.updatedAt)}</span>
           </div>
         </div>
+
+        {!note.trashed && !note.isChecklist && formatBarOpen ? (
+          <KeepFormatBar onAction={(action) => editorRef.current?.exec(action)} />
+        ) : null}
 
         <div className="keep-note-toolbar keep-note-toolbar--modal">
           {note.trashed ? (
@@ -283,7 +313,7 @@ export function KeepNoteModal({
                 type="button"
                 className="keep-icon-btn"
                 title="彻底删除"
-                onClick={() => void onDeleteForever(note)}
+                onClick={() => onRequestDeleteForever(note)}
               >
                 <Trash2 size={16} />
               </button>
@@ -300,24 +330,17 @@ export function KeepNoteModal({
               </button>
             </div>
           ) : (
-            <div className="keep-note-toolbar-actions">
-              <div className="keep-popover-anchor">
+            <div className="keep-note-toolbar-actions" onClick={(e) => e.stopPropagation()}>
+              {!note.isChecklist ? (
                 <button
                   type="button"
-                  className="keep-icon-btn"
-                  title="提醒我"
-                  onClick={() => setPopover((p) => (p === 'reminder' ? null : 'reminder'))}
+                  className={`keep-icon-btn ${formatBarOpen ? 'is-active' : ''}`}
+                  title="格式设置选项"
+                  onClick={() => setFormatBarOpen((prev) => !prev)}
                 >
-                  <Bell size={16} />
+                  <Baseline size={16} />
                 </button>
-                {popover === 'reminder' ? (
-                  <ReminderPopover
-                    reminder={note.reminder}
-                    onChange={(next) => void onPatch(note, { reminder: next })}
-                    onClose={() => setPopover(null)}
-                  />
-                ) : null}
-              </div>
+              ) : null}
 
               <div className="keep-popover-anchor">
                 <button
@@ -336,6 +359,24 @@ export function KeepNoteModal({
                       void onPatch(note, { color: nextColor })
                       setPopover(null)
                     }}
+                  />
+                ) : null}
+              </div>
+
+              <div className="keep-popover-anchor">
+                <button
+                  type="button"
+                  className="keep-icon-btn"
+                  title="提醒我"
+                  onClick={() => setPopover((p) => (p === 'reminder' ? null : 'reminder'))}
+                >
+                  <Bell size={16} />
+                </button>
+                {popover === 'reminder' ? (
+                  <ReminderPopover
+                    reminder={note.reminder}
+                    onChange={(next) => void onPatch(note, { reminder: next })}
+                    onClose={() => setPopover(null)}
                   />
                 ) : null}
               </div>
@@ -382,6 +423,10 @@ export function KeepNoteModal({
                       void onDuplicate(note)
                       setPopover(null)
                     }}
+                    onCopyText={() => {
+                      onCopyText(note)
+                      setPopover(null)
+                    }}
                     onToggleChecklist={() => {
                       const nextContent = note.isChecklist
                         ? checklistToMarkdown(content)
@@ -401,6 +446,7 @@ export function KeepNoteModal({
                   <LabelPickerPopover
                     allLabels={allLabels}
                     selectedLabels={note.labels}
+                    onBack={() => setPopover('more')}
                     onToggleLabel={(label) => {
                       const nextLabels = note.labels.includes(label)
                         ? note.labels.filter((l) => l !== label)
@@ -416,6 +462,27 @@ export function KeepNoteModal({
                   />
                 ) : null}
               </div>
+
+              {!note.isChecklist ? (
+                <>
+                  <button
+                    type="button"
+                    className="keep-icon-btn"
+                    title="撤销"
+                    onClick={() => editorRef.current?.undo()}
+                  >
+                    <Undo2 size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="keep-icon-btn"
+                    title="重做"
+                    onClick={() => editorRef.current?.redo()}
+                  >
+                    <Redo2 size={16} />
+                  </button>
+                </>
+              ) : null}
             </div>
           )}
 
