@@ -14,6 +14,8 @@
   - 弹窗编辑器内嵌 **Milkdown Crepe** 所见即所得 Markdown 编辑器与 Keep 风格可折叠已完成清单编辑器
   - 所有图片保存至本地 `.lightmd/assets/`，标签顺序保存至 `.lightmd/labels.json`，每条记事保存为标准 `.md` 文件
 
+设计、数据格式与当前限制见 [设计说明](docs/design.md)。
+
 ## 运行与构建
 
 ```bash
